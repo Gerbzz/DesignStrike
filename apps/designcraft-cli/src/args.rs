@@ -16,9 +16,9 @@ use serde_json::Value;
 const EXIT_STATUS: &str = "Exit status:\n  0  success\n  1  the command failed\n  2  usage error\n\nA process ended by a signal exits 128 + the signal number (130 for Ctrl-C), as in the shell.";
 
 /// The top-level `--help` ends with the links (the engine's `links`; a test keeps them equal), the environment and the exit status.
-const TOP_NOTES: &str = "Community: https://discord.gg/artcraft  ·  https://getartcraft.com/apps/designcraft  ·  https://github.com/storytold/designcraft\n\nExit status:\n  0  success\n  1  the command failed\n  2  usage error\n\nA process ended by a signal exits 128 + the signal number (130 for Ctrl-C), as in the shell.";
+const TOP_NOTES: &str = "Project: https://github.com/Gerbzz/DesignStrike  ·  https://github.com/Gerbzz/DesignStrike/issues  ·  https://github.com/Gerbzz/PWDS-Strike-Launcher\n\nExit status:\n  0  success\n  1  the command failed\n  2  usage error\n\nA process ended by a signal exits 128 + the signal number (130 for Ctrl-C), as in the shell.";
 
-/// Headless DesignCraft: run commands, export, script, serve MCP, benchmark and validate
+/// Headless DesignStrike: run commands, export, script, serve MCP, benchmark and validate
 #[derive(Parser, Debug)]
 #[command(name = "designcraft-cli", version, propagate_version = true, arg_required_else_help = true, after_help = TOP_NOTES)]
 pub(crate) struct Cli {

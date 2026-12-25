@@ -239,7 +239,7 @@ mod tests {
     fn a_managed_copy_never_checks_and_explains_who_updates_it() {
         let mut app = DesignApp::new(Session::new(), Default::default());
         app.set_startup_update_check(true);
-        app.set_updates_managed(Some("ArtCraft Launcher"));
+        app.set_updates_managed(Some("PWDS Strike Launcher"));
         assert!(app.updates_managed());
         check(&mut app).unwrap();
         assert!(app.updates_rt.managed_window_open, "Help ▸ Check for Updates explains the Launcher");
@@ -256,7 +256,7 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     fn the_managed_copy_dialog_shows_who_updates_it_and_enter_closes_it() {
         let mut app = DesignApp::new(Session::new(), Default::default());
-        app.set_updates_managed(Some("ArtCraft Launcher"));
+        app.set_updates_managed(Some("PWDS Strike Launcher"));
         check(&mut app).unwrap();
         let ctx = crate::test_window::context();
         ctx.enable_accesskit();
@@ -277,7 +277,7 @@ mod tests {
             labels = frame(&mut app, Vec::new()).unwrap_or_default();
         }
         assert!(app.updates_rt.managed_window_open, "the dialog stays open while nothing answers it");
-        assert!(labels.iter().any(|l| l == "Updates are managed by ArtCraft Launcher."), "the dialog says who updates this copy: {labels:?}");
+        assert!(labels.iter().any(|l| l == "Updates are managed by PWDS Strike Launcher."), "the dialog says who updates this copy: {labels:?}");
         assert!(labels.iter().any(|l| l == "DesignStrike Updates"), "the dialog has its title: {labels:?}");
         for pressed in [true, false] {
             frame(
@@ -330,8 +330,8 @@ mod tests {
         let release = craft_update::Release {
             tag: "v99.0.0".into(),
             version: craft_update::parse_version("99.0.0"),
-            name: "DesignCraft 99.0.0".into(),
-            html_url: "https://github.com/storytold/designcraft/releases/tag/v99.0.0".into(),
+            name: "DesignStrike 99.0.0".into(),
+            html_url: "https://github.com/Gerbzz/DesignStrike/releases/tag/v99.0.0".into(),
             ..Default::default()
         };
         offer_and_wait(&mut app.updates_rt.updater, release);

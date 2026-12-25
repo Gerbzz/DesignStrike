@@ -7,7 +7,7 @@ use std::process::Command;
 
 use serde_json::Value;
 
-const DEFAULT_REPO: &str = "storytold/designcraft";
+const DEFAULT_REPO: &str = "Gerbzz/DesignStrike";
 const CHUNK: usize = 50;
 
 #[derive(Debug, Clone, Default)]

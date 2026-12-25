@@ -11,12 +11,12 @@ use craft_nightly::AppProfileSpec;
 
 const FOLDER_ONLY_ENTRIES: &[&str] = &["Recovery", "logs"];
 
-/// Builds DesignCraft's [`AppProfileSpec`] for `craft-nightly` startup parsing and fencing.
+/// Builds DesignStrike's [`AppProfileSpec`] for `craft-nightly` startup parsing and fencing.
 pub fn spec() -> AppProfileSpec {
     AppProfileSpec {
-        app_id: "designcraft",
-        display_name: "DesignCraft",
-        stable_dir_names: &["DesignCraft", "designcraft"],
+        app_id: "designstrike",
+        display_name: "DesignStrike",
+        stable_dir_names: &["DesignStrike", "designstrike", "DesignCraft", "designcraft"],
         stable_package_id: designcraft_ui_egui::channel::APP_ID,
         nightly_package_id: designcraft_ui_egui::channel::NIGHTLY_PACKAGE_ID,
         profile_root_env: None,
@@ -38,10 +38,12 @@ fn extra_forbidden_roots_with(env: impl Fn(&str) -> Option<OsString>) -> Vec<Pat
     {
         let mut roots = Vec::new();
         if let Some(local) = abs_env(&env, "LOCALAPPDATA") {
+            roots.push(local.join("Programs").join("PWDS").join("DesignStrike"));
             roots.push(local.join("Programs").join("ArtCraft").join("DesignCraft"));
         }
         for key in ["ProgramW6432", "ProgramFiles", "ProgramFiles(x86)"] {
             if let Some(base) = abs_env(&env, key) {
+                roots.push(base.join("PWDS").join("DesignStrike"));
                 roots.push(base.join("ArtCraft").join("DesignCraft"));
             }
         }
@@ -101,9 +103,9 @@ mod tests {
     #[test]
     fn spec_preserves_designcraft_isolation_boundaries() {
         let s = spec();
-        assert_eq!(s.app_id, "designcraft");
-        assert_eq!(s.display_name, "DesignCraft");
-        assert_eq!(s.stable_dir_names, &["DesignCraft", "designcraft"]);
+        assert_eq!(s.app_id, "designstrike");
+        assert_eq!(s.display_name, "DesignStrike");
+        assert_eq!(s.stable_dir_names, &["DesignStrike", "designstrike", "DesignCraft", "designcraft"]);
         assert_eq!(s.stable_package_id, designcraft_ui_egui::channel::APP_ID);
         assert_eq!(s.nightly_package_id, designcraft_ui_egui::channel::NIGHTLY_PACKAGE_ID);
         assert_eq!(s.profile_root_env, None);
@@ -115,7 +117,7 @@ mod tests {
     #[test]
     fn direct_nightly_launch_self_isolates_into_canonical_profile_root() {
         let s = spec();
-        let expected_root = canonical_profile_root("designcraft").unwrap();
+        let expected_root = canonical_profile_root("designstrike").unwrap();
         let user_args = args(&["brochure.designcraft", "poster.idml"]);
         let launch = parse_startup(BuildFlavor::NightlyV1, &s, user_args.clone(), &StartupOptions::new()).unwrap();
         assert_eq!(launch.profile, Profile::NightlyV1(expected_root));
