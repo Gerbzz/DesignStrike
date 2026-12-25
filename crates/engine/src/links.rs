@@ -13,6 +13,7 @@ pub const APP_PAGE: &str = GITHUB;
 /// Compatibility alias for clients that request the old community key.
 pub const DISCORD: &str = ISSUES;
 
+/// All links as JSON (the `app.links` command).
 pub fn all() -> Value {
     json!({
         "discord": DISCORD,
@@ -23,6 +24,7 @@ pub fn all() -> Value {
     })
 }
 
+/// A link by key (`discord`, `website`, `appPage`, `github`, `issues`).
 pub fn get(key: &str) -> Option<&'static str> {
     Some(match key {
         "discord" => DISCORD,

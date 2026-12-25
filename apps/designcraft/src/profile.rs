@@ -1,29 +1,35 @@
-//! Native settings and recovery paths, including isolated automation profiles.
+//! Native settings and recovery paths, including isolated automation profiles and portable installs.
+//! The settings folder rule itself is the engine's (`designcraft_engine::profile`), which
+//! `designcraft-cli mcp` shares to find the agent settings and the open window.
 
 use std::ffi::OsString;
 use std::path::PathBuf;
 
+pub(crate) use designcraft_engine::profile::PORTABLE_MARKER;
+
+/// The settings folder. A nightly profile replaces every data root at once: settings, logs, GPU
+/// state and recovery all live under it, so the `craft-nightly` fence covers the whole of
+/// Nightly's user state (the engine's `Prefs`, `ui.json` and `recovery` included).
 pub fn config_dir() -> Option<PathBuf> {
-    config_dir_with(std::env::consts::OS, |key| std::env::var_os(key))
+    if let Some(root) = craft_nightly::current_root() {
+        return Some(root.to_path_buf());
+    }
+    designcraft_engine::profile::settings_dir()
 }
 
-fn config_dir_with(os: &str, env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
-    if let Some(root) = env("DESIGNCRAFT_CONFIG_DIR") {
-        // An explicitly empty override must not fall back to the user's profile.
-        return (!root.is_empty()).then(|| PathBuf::from(root));
-    }
-    match os {
-        "macos" => env("HOME").map(|p| PathBuf::from(p).join("Library/Application Support/DesignStrike")),
-        "windows" => env("APPDATA").map(|p| PathBuf::from(p).join("DesignStrike")),
-        _ => env("XDG_CONFIG_HOME")
-            .map(PathBuf::from)
-            .or_else(|| env("HOME").map(|p| PathBuf::from(p).join(".config")))
-            .map(|p| p.join("designstrike")),
-    }
+/// The data folder of a portable install that could not be used because it is not writable, for
+/// the start-up warning. None when `DESIGNCRAFT_CONFIG_DIR` is set: the portable folder is not
+/// wanted then.
+pub fn unwritable_portable_dir() -> Option<PathBuf> {
+    designcraft_engine::profile::unwritable_portable_dir()
 }
 
 pub fn recovery_dir() -> Option<PathBuf> {
-    recovery_dir_with(std::env::var_os("DESIGNCRAFT_CONFIG_DIR"), || config_dir().map(|dir| dir.join("Recovery"))).and_then(own_run)
+    if let Some(root) = craft_nightly::current_root() {
+        // Recovery stays inside the profile, including the per-run folder's lock.
+        return own_run(root.join("Recovery"));
+    }
+    recovery_dir_with(designcraft_engine::profile::root(), designcraft_engine::recovery::default_dir).and_then(own_run)
 }
 
 /// This run's folder in the recovery folder `root`. A second running DesignCraft has its own, so
@@ -48,6 +54,8 @@ fn recovery_dir_with(root: Option<OsString>, default: impl FnOnce() -> Option<Pa
 #[cfg(test)]
 mod tests {
     use super::*;
+    use designcraft_engine::profile::root_with;
+    use std::path::Path;
 
     fn environment(key: &str) -> Option<OsString> {
         match key {
@@ -59,27 +67,50 @@ mod tests {
     }
 
     #[test]
-    fn isolated_profile_overrides_every_platform_and_recovery() {
-        for os in ["macos", "windows", "linux"] {
-            let dir = config_dir_with(os, |key| if key == "DESIGNCRAFT_CONFIG_DIR" { Some("/isolated".into()) } else { environment(key) });
-            assert_eq!(dir, Some(PathBuf::from("/isolated")));
-        }
+    fn isolated_profile_overrides_recovery() {
         assert_eq!(recovery_dir_with(Some("/isolated".into()), || Some("/user/recovery".into())), Some(PathBuf::from("/isolated/Recovery")));
     }
 
     #[test]
-    fn empty_override_never_reads_or_writes_the_default_profile() {
-        assert_eq!(config_dir_with("macos", |key| { if key == "DESIGNCRAFT_CONFIG_DIR" { Some(OsString::new()) } else { environment(key) } }), None);
+    fn empty_override_never_reads_or_writes_the_default_recovery() {
         assert_eq!(recovery_dir_with(Some(OsString::new()), || Some("/user/recovery".into())), None);
     }
 
+    /// A folder standing in for the executable's; `marker` puts `portable.txt` in it, or not.
+    fn install(name: &str, marker: impl FnOnce(&Path)) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("designcraft-app-profile-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        marker(&dir.join(PORTABLE_MARKER));
+        dir
+    }
+
     #[test]
-    fn unset_override_preserves_existing_platform_paths() {
-        assert_eq!(config_dir_with("macos", environment), Some("/user/Library/Application Support/DesignStrike".into()));
-        assert_eq!(config_dir_with("windows", environment), Some("/roaming/DesignStrike".into()));
-        assert_eq!(config_dir_with("linux", environment), Some("/xdg-config/designstrike".into()));
-        assert_eq!(config_dir_with("linux", |key| if key == "HOME" { environment(key) } else { None }), Some("/user/.config/designstrike".into()));
+    fn portable_marker_keeps_recovery_next_to_the_executable() {
+        let exe = install("portable", |marker| std::fs::write(marker, "").unwrap());
+        assert_eq!(
+            recovery_dir_with(root_with(environment, Some(&exe)), || Some("/user/recovery".into())),
+            Some(exe.join("DesignStrikeData/Recovery"))
+        );
+        let _ = std::fs::remove_dir_all(&exe);
+    }
+
+    #[test]
+    fn without_a_marker_file_the_platform_recovery_stays() {
+        let plain = install("plain", |_| {});
+        assert_eq!(recovery_dir_with(root_with(environment, Some(&plain)), || Some("/existing/recovery".into())), Some("/existing/recovery".into()));
         assert_eq!(recovery_dir_with(None, || Some("/existing/recovery".into())), Some("/existing/recovery".into()));
+        let _ = std::fs::remove_dir_all(&plain);
+    }
+
+    #[test]
+    fn isolated_profile_wins_over_a_portable_install_for_recovery() {
+        let exe = install("override", |marker| std::fs::write(marker, "").unwrap());
+        let isolated = |key: &str| if key == "DESIGNCRAFT_CONFIG_DIR" { Some("/isolated".into()) } else { environment(key) };
+        assert_eq!(recovery_dir_with(root_with(isolated, Some(&exe)), || None), Some("/isolated/Recovery".into()));
+        let empty = |key: &str| if key == "DESIGNCRAFT_CONFIG_DIR" { Some(OsString::new()) } else { environment(key) };
+        assert_eq!(recovery_dir_with(root_with(empty, Some(&exe)), || Some("/user/recovery".into())), None);
+        let _ = std::fs::remove_dir_all(&exe);
     }
 
     #[test]

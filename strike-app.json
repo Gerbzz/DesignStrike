@@ -1,0 +1,15 @@
+{
+  "id": "designstrike",
+  "name": "DesignStrike",
+  "repo": "Gerbzz/DesignStrike",
+  "category": "Publishing",
+  "lane": "bucket_a",
+  "upstream": "storytold/designcraft",
+  "upstream_commit": "aa3b8c146caf56966b5999a1df7563b81a8509a3",
+  "stack": "rust-egui-vello",
+  "binary_name": "designcraft.exe",
+  "cli_binary_name": "designcraft-cli.exe",
+  "portable_zip_pattern": "DesignStrike-windows-x64.zip",
+  "appdata_dir": "%APPDATA%\\DesignStrike",
+  "release_workflow": ".github/workflows/release-windows.yml"
+}

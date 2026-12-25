@@ -73,7 +73,7 @@ The historical 2026-10-15 images and results in the table come from application 
 
 ## Credits and licenses
 
-The full foundation is pinned to [DesignCraft commit `a930276fd7462f3d9abd2fbb38544c94c0c911c8`](https://github.com/storytold/designcraft/commit/a930276fd7462f3d9abd2fbb38544c94c0c911c8). The original [MIT](LICENSE-MIT) and [Apache-2.0](LICENSE-APACHE) licences, [NOTICE](NOTICE) and [asset credits](ASSETS.md) remain. The inherited openly licensed cat app icon is temporary artwork, not a finished DesignStrike icon.
+The full foundation is upgraded to [DesignCraft commit `aa3b8c146caf56966b5999a1df7563b81a8509a3`](https://github.com/storytold/designcraft/commit/aa3b8c146caf56966b5999a1df7563b81a8509a3) (v0.23.0, +9,326 commits ahead of the prior `a930276fd7462f3d9abd2fbb38544c94c0c911c8` baseline). The original [MIT](LICENSE-MIT) and [Apache-2.0](LICENSE-APACHE) licences, [NOTICE](NOTICE), [ATTRIBUTION.md](ATTRIBUTION.md), [SOURCE_SCOPE.md](SOURCE_SCOPE.md), and [asset credits](ASSETS.md) remain. Upstream ArtCraft brand marks and app icons have been removed and replaced with DesignStrike's original editorial-D icon artwork (`assets/branding/DesignStrike.ico`, `DesignStrike-128.png`, `DesignStrike-256.png`).
 
 DesignStrike is published by PWDS. Its existing mark has [separate brand terms](assets/branding/LICENSE-brand.txt). DesignStrike is independent of and not endorsed by ArtCraft.
 

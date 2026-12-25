@@ -92,6 +92,9 @@ fn path_options(s: &mut Session, p: &Value) -> Result<Value> {
         if delete {
             let sid = tf.story;
             it.content = Content::Unassigned;
+            if d.story(sid).is_some_and(|st| st.frames.len() == 1) {
+                d.story_element_to_item(sid, id);
+            }
             d.stories.remove(&sid);
             sel.text = None;
             return Ok(json!({"deleted": true}));
@@ -210,7 +213,7 @@ mod tests {
         assert!(s.execute("type.pathOptions", &json!({"id": id, "end": "far"})).is_err());
         // Saved with the document.
         let d = s.doc().unwrap().doc.clone();
-        let back = crate::cmd::file_from(&crate::cmd::file_bytes(&d)).unwrap();
+        let back = crate::cmd::file_from(&crate::cmd::file_bytes(&d).unwrap()).unwrap();
         let path = |d: &designcraft_doc::Document| d.item(designcraft_doc::ItemId(id)).unwrap().text_frame().unwrap().options.path.clone();
         assert_eq!(path(&back), path(&d));
     }

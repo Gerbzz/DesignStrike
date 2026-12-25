@@ -6,10 +6,9 @@ use std::sync::Arc;
 
 use crate::endnotes::{ENDNOTE_REF, NOTE_MARK};
 use crate::ids::StoryId;
-use crate::index::INDEX_MARK;
 use crate::notes::FOOTNOTE_REF;
 use crate::story::{CharRun, Story, TABLE_ANCHOR};
-use crate::xref::{ANCHOR_MARK, XREF_MARK};
+use crate::xref::ANCHOR_MARK;
 
 impl Story {
     /// A frameless story holding `range` with its formatting and the objects anchored in it.
@@ -32,19 +31,7 @@ impl Story {
         if out.chars.is_empty() {
             out.chars.push(CharRun { len: 0, format: self.char_format_at(a).clone() });
         }
-        let count = |m: char, upto: usize| self.text[..upto].matches(m).count();
-        let span = |m: char| count(m, a)..count(m, b);
-        out.notes = self.notes[span(FOOTNOTE_REF)].to_vec();
-        // Malformed input can have fewer payloads than markers. Keep the available entries;
-        // insertion creates empty entries for any missing payloads.
-        let endnotes = span(ENDNOTE_REF);
-        out.endnotes = self.endnotes.iter().skip(endnotes.start).take(endnotes.len()).cloned().collect();
-        let editorial = span(NOTE_MARK);
-        out.editorial = self.editorial.iter().skip(editorial.start).take(editorial.len()).cloned().collect();
-        out.anchors = self.anchors[span(ANCHOR_MARK)].to_vec();
-        out.xrefs = self.xrefs[span(XREF_MARK)].to_vec();
-        out.index_refs = self.index_refs[span(INDEX_MARK)].to_vec();
-        out.objects = self.objects[span(crate::anchored::OBJECT_MARK)].to_vec();
+        self.extract_points(a, b, &mut out);
         for p in &out.paras {
             if let Some(id) = p.table
                 && let Some(t) = self.tables.get(&id)
@@ -65,6 +52,8 @@ impl Story {
         if src.text.is_empty() {
             return pos;
         }
+        let fragment = crate::anchored::prepare_anchored_fragment(self, src);
+        let src = fragment.as_ref().unwrap_or(src);
         // The table anchored in the paragraph at `pos` keeps its anchor wherever the paste moves it.
         let p0 = self.para_at(pos);
         let own = self.paras.get(p0).and_then(|p| p.table).and_then(|id| {
@@ -89,108 +78,103 @@ impl Story {
                 *p = crate::story::ParaFormat { table: None, ..pf.clone() };
             }
         }
-        // Marker payloads in text order, keeping newly allocated destination note ids.
-        let first = |m: char| self.text[..pos].matches(m).count();
-        let (nf, nx, ni, na) = (first(FOOTNOTE_REF), first(XREF_MARK), first(INDEX_MARK), first(ANCHOR_MARK));
-        let no = first(crate::anchored::OBJECT_MARK);
-        for (k, o) in src.objects.iter().enumerate() {
-            if let Some(slot) = self.objects.get_mut(no + k) {
-                *slot = o.clone();
-            }
-        }
-        for (k, n) in src.notes.iter().enumerate() {
-            if let Some(slot) = self.notes.get_mut(nf + k) {
-                let id = slot.id;
-                *slot = Arc::new(crate::notes::Footnote { id, text: n.text.clone() });
-            }
-        }
-        // Limit payload copies to inserted markers so excess source entries cannot overwrite
-        // notes already following the insertion point.
-        let ne = first(ENDNOTE_REF);
-        for (k, n) in src.endnotes.iter().take(src.text.matches(ENDNOTE_REF).count()).enumerate() {
-            if let Some(slot) = self.endnotes.get_mut(ne + k) {
-                let id = slot.id;
-                *slot = Arc::new(crate::notes::Footnote { id, text: n.text.clone() });
-            }
-        }
-        let nn = first(NOTE_MARK);
-        for (k, n) in src.editorial.iter().take(src.text.matches(NOTE_MARK).count()).enumerate() {
-            if let Some(slot) = self.editorial.get_mut(nn + k) {
-                let id = slot.id;
-                *slot = Arc::new(crate::endnotes::EditorialNote { id, ..(**n).clone() });
-            }
-        }
-        for (k, x) in src.xrefs.iter().enumerate() {
-            if let Some(slot) = self.xrefs.get_mut(nx + k) {
-                *slot = x.clone();
-            }
-        }
-        for (k, r) in src.index_refs.iter().enumerate() {
-            if let Some(slot) = self.index_refs.get_mut(ni + k) {
-                *slot = r.clone();
-            }
-        }
-        // Anchors are new destinations (fresh ids) with the copied names.
-        for (k, a) in src.anchors.iter().enumerate() {
-            if let Some(slot) = self.anchors.get_mut(na + k) {
-                let id = slot.id;
-                *slot = Arc::new(crate::xref::TextAnchor { id, name: a.name.clone() });
-            }
-        }
-        // Tables: re-attach at their anchors (fresh ids so a pasted copy never shares an id).
+        // Marker payloads in text order; kinds with ids keep the fresh ids made for the new markers,
+        // so a pasted copy never shares an id.
+        self.adopt_points(pos, src);
+        self.renumber_pasted_anchors(pos, src);
+        // Tables: re-attach at their anchors, with the tables nested in them, under ids free in
+        // this story's tree, so a pasted copy never shares an id with anything in it.
+        let mut ids = std::collections::HashMap::new();
         if !src.tables.is_empty() {
-            let mut next = self.tables.keys().max().copied().unwrap_or(0) + 1;
+            let mut free = crate::table::FreeTableIds::of(self);
             let ranges = src.para_ranges();
             for (pf, r) in src.paras.iter().zip(ranges) {
                 let Some(tid) = pf.table else { continue };
                 let Some(t) = src.tables.get(&tid) else { continue };
                 let Some(k) = src.text.get(r.clone()).and_then(|t| t.find(TABLE_ANCHOR)) else { continue };
                 let mut t = (**t).clone();
-                t.id = next;
-                next += 1;
+                t.id = free.take();
+                for c in &mut t.cells {
+                    c.text.fresh_table_ids(&mut || free.take());
+                }
                 claims.push((pos + r.start + k, t.id));
+                ids.insert(tid, t.id);
                 self.tables.insert(t.id, Arc::new(t));
             }
         }
+        // Pasted caption paragraphs follow their table to its new id.
+        for k in 1..src.paras.len() {
+            if let Some(p) = self.paras.get_mut(p0 + k) {
+                p.caption_of = p.caption_of.and_then(|id| ids.get(&id).copied());
+            }
+        }
         let splits = self.fix_tables_with(&claims);
-        self.rev += 1;
+        self.rev = self.rev.wrapping_add(1);
         // Past any return the fix-up put inside the pasted text.
         end + splits.iter().filter(|&&s| s < end).count()
     }
 
+    /// [`Story::insert_story`] for text moved inside this story: `src` was extracted from it and
+    /// its range deleted. Its text anchors keep their ids, so cross-references and hyperlinks to
+    /// them still resolve; its footnotes, endnotes and editorial notes keep theirs where no other
+    /// note holds them, so a selection in a note still finds it.
+    pub fn insert_moved(&mut self, pos: usize, src: &Story) -> usize {
+        let pos = crate::story::floor_char_boundary(&self.text, pos.min(self.len()));
+        let first = |m: char| self.text[..pos].matches(m).count();
+        let (before, nf, ne, nn) = (first(ANCHOR_MARK), first(FOOTNOTE_REF), first(ENDNOTE_REF), first(NOTE_MARK));
+        let end = self.insert_story(pos, src);
+        for (k, a) in src.anchors.iter().take(src.text.matches(ANCHOR_MARK).count()).enumerate() {
+            if let Some(slot) = self.anchors.get_mut(before + k) {
+                *slot = a.clone();
+            }
+        }
+        let moved = |list: &[Arc<crate::notes::Footnote>], m: char| list.iter().take(src.text.matches(m).count()).map(|n| n.id).collect::<Vec<_>>();
+        keep_ids(&mut self.notes, nf, &moved(&src.notes, FOOTNOTE_REF), |n| n.id, |n, id| n.id = id);
+        keep_ids(&mut self.endnotes, ne, &moved(&src.endnotes, ENDNOTE_REF), |n| n.id, |n, id| n.id = id);
+        let editorial: Vec<u64> = src.editorial.iter().take(src.text.matches(NOTE_MARK).count()).map(|n| n.id).collect();
+        keep_ids(&mut self.editorial, nn, &editorial, |n| n.id, |n, id| n.id = id);
+        end
+    }
+
     /// Append the whole of `other` as new paragraphs after this story's text (threading two
     /// stories merges them this way). Its formatting, notes, endnotes, editorial notes, markers,
-    /// anchored objects and tables come along; footnotes, endnotes, editorial notes and tables get
-    /// ids that are free in this story. An empty story simply takes `other`'s content. Frames stay.
+    /// anchored objects and tables come along; footnotes, endnotes and editorial notes get ids
+    /// that are free in this story, tables (and the tables nested in them) ids free in its tree.
+    /// An empty story simply takes `other`'s content. Frames stay.
     pub fn append_story(&mut self, mut other: Story) {
         if other.text.is_empty() {
             return;
+        }
+        if let Some(fragment) = crate::anchored::prepare_anchored_fragment(self, &other) {
+            other = fragment;
         }
         if self.text.is_empty() {
             let (id, frames, rev, link) = (self.id, std::mem::take(&mut self.frames), self.rev, self.link.take());
             *self = Story { id, frames, rev: rev.saturating_add(1), link, ..other };
             return;
         }
+        let mut ids = std::collections::HashMap::new();
         if !other.tables.is_empty() {
-            let mut ids = std::collections::HashMap::new();
-            let mut next = crate::ids::next_local_id(self.tables.keys().copied());
+            // Ids free in this story's tree, for the tables and the tables nested in them.
+            let mut free = crate::table::FreeTableIds::of(self);
             for (old, t) in std::mem::take(&mut other.tables) {
-                let new = next;
+                let new = free.take();
                 let mut t = Arc::unwrap_or_clone(t);
                 t.id = new;
+                for c in &mut t.cells {
+                    c.text.fresh_table_ids(&mut || free.take());
+                }
                 ids.insert(old, new);
                 self.tables.insert(new, Arc::new(t));
-                // Continue through free ids without rescanning the table map for its maximum.
-                // On exhaustion wrap to gaps; an allocated map cannot occupy every u64 id.
-                next = next.checked_add(1).unwrap_or(1);
-                while self.tables.contains_key(&next) {
-                    next = next.checked_add(1).unwrap_or(1);
-                }
             }
             for p in &mut other.paras {
                 p.table = p.table.and_then(|id| ids.get(&id).copied());
             }
         }
+        for p in &mut other.paras {
+            p.caption_of = p.caption_of.and_then(|id| ids.get(&id).copied());
+        }
+        self.append_points(&other);
         self.text.push('\n');
         self.text.push_str(&other.text);
         // The paragraph end takes the last run's format.
@@ -199,30 +183,45 @@ impl Story {
         }
         self.chars.extend(other.chars.into_iter().filter(|r| r.len > 0));
         self.paras.extend(other.paras);
-        for n in other.notes {
-            let id = self.next_note_id();
-            self.notes.push(Arc::new(crate::notes::Footnote { id, text: n.text.clone() }));
-        }
-        for n in other.endnotes {
-            let id = crate::ids::next_local_id(self.endnotes.iter().map(|x| x.id));
-            self.endnotes.push(Arc::new(crate::notes::Footnote { id, text: n.text.clone() }));
-        }
-        for n in other.editorial {
-            let id = crate::ids::next_local_id(self.editorial.iter().map(|x| x.id));
-            self.editorial.push(Arc::new(crate::endnotes::EditorialNote { id, ..(*n).clone() }));
-        }
-        self.anchors.extend(other.anchors);
-        self.xrefs.extend(other.xrefs);
-        self.index_refs.extend(other.index_refs);
-        self.objects.extend(other.objects);
         self.rev = self.rev.saturating_add(1);
+    }
+}
+
+/// Give entries `at..` of `list` the ids `ids`, in order, each where no entry outside them holds
+/// it. The moved entries settle their ids together, so the id one of them took while it moved
+/// never stops another from getting its old id back; one that can't keep its id gets a free one.
+fn keep_ids<T: Clone>(list: &mut [Arc<T>], at: usize, ids: &[u64], id: impl Fn(&T) -> u64, set: impl Fn(&mut T, u64)) {
+    let end = at.saturating_add(ids.len()).min(list.len());
+    if at >= end {
+        return;
+    }
+    let mut taken: std::collections::HashSet<u64> = list[..at].iter().chain(&list[end..]).map(|n| id(n)).collect();
+    let kept: Vec<bool> = ids[..end - at].iter().map(|&old| taken.insert(old)).collect();
+    for (k, &old) in ids[..end - at].iter().enumerate() {
+        let entry = &mut list[at + k];
+        let now = id(entry);
+        let new = if kept[k] {
+            old
+        } else if taken.insert(now) {
+            now
+        } else {
+            let free = crate::ids::next_local_id(taken.iter().copied());
+            taken.insert(free);
+            free
+        };
+        if new != now {
+            set(Arc::make_mut(entry), new);
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::endnotes::{ENDNOTE_REF, NOTE_MARK};
+    use crate::notes::FOOTNOTE_REF;
     use crate::story::ParaFormat;
+    use crate::xref::XREF_MARK;
 
     #[test]
     fn pasting_a_table_next_to_another_gives_each_its_own_paragraph() {
@@ -342,10 +341,15 @@ mod tests {
             let slice = damaged.extract(pair_len..damaged.len());
             assert_eq!(slice.text, format!("{ENDNOTE_REF}{NOTE_MARK}").repeat(2));
             let expected = if available == 2 { 1 } else { 0 };
-            assert_eq!((slice.endnotes.len(), slice.editorial.len()), (expected, expected));
+            // The slice is a valid story: missing payloads become empty notes.
+            slice.check().unwrap();
+            assert_eq!((slice.endnotes.len(), slice.editorial.len()), (2, 2));
             if expected == 1 {
                 assert_eq!(slice.endnotes[0], source.endnotes[1]);
                 assert_eq!(slice.editorial[0], source.editorial[1]);
+            } else {
+                assert!(slice.endnotes[0].text.is_empty());
+                assert!(slice.editorial[0].text.is_empty());
             }
             let mut dest = Story::new(StoryId(2));
             append_note_pair(&mut dest, "untouched");
@@ -429,19 +433,81 @@ mod tests {
 
     #[test]
     fn append_story_with_maximal_ids_does_not_overflow() {
-        let mut a = Story::with_text(StoryId(1), "Alpha", ParaFormat::default());
+        let refs = format!("{FOOTNOTE_REF}{ENDNOTE_REF}");
+        let mut a = Story::with_text(StoryId(1), &format!("Alpha{refs}"), ParaFormat::default());
         a.tables.insert(u64::MAX, Arc::new(crate::table::Table::new(u64::MAX, 1, 1, 0, 0, 100.0)));
         let note = |id| Arc::new(crate::notes::Footnote { id, text: Story::with_text(StoryId(0), "n", ParaFormat::default()) });
-        a.endnotes.push(note(u64::MAX));
-        a.notes.push(note(u64::MAX));
+        a.endnotes[0] = note(u64::MAX);
+        a.notes[0] = note(u64::MAX);
         a.rev = u64::MAX;
-        let mut b = Story::with_text(StoryId(2), "Beta", ParaFormat::default());
+        let mut b = Story::with_text(StoryId(2), &format!("Beta{refs}"), ParaFormat::default());
         b.tables.insert(1, Arc::new(crate::table::Table::new(1, 1, 1, 0, 0, 100.0)));
-        b.endnotes.push(note(1));
-        b.notes.push(note(1));
+        b.endnotes[0] = note(1);
+        b.notes[0] = note(1);
         a.append_story(b);
-        assert_eq!(a.text, "Alpha\nBeta");
+        assert_eq!(a.text, format!("Alpha{refs}\nBeta{refs}"));
         assert_eq!(a.endnotes.len(), 2);
         assert_eq!(a.notes.len(), 2);
+    }
+
+    #[test]
+    fn copy_paste_keeps_endnotes_and_editorial_notes() {
+        let mut a = Story::with_text(StoryId(1), "One two three", ParaFormat::default());
+        a.insert_endnote(3, "An endnote.", ParaFormat::default());
+        let at = a.text.find("three").unwrap();
+        a.insert(at, &NOTE_MARK.to_string());
+        let n = Arc::make_mut(&mut a.editorial[0]);
+        (n.author, n.text) = ("Ed".into(), "Check this.".into());
+        a.check().unwrap();
+        let slice = a.extract(0..a.len());
+        slice.check().unwrap();
+        assert_eq!(slice.endnotes[0].text.text, "An endnote.");
+        assert_eq!(slice.editorial[0].text, "Check this.");
+        // Duplicate into the same story: the copies get their own ids and are independent.
+        let len = a.len();
+        a.insert_story(len, &slice);
+        a.check().unwrap();
+        assert_eq!(a.endnotes.len(), 2);
+        assert_eq!(a.editorial.len(), 2);
+        assert_ne!(a.endnotes[0].id, a.endnotes[1].id);
+        assert_ne!(a.editorial[0].id, a.editorial[1].id);
+        assert_eq!(a.endnotes[1].text.text, "An endnote.");
+        assert_eq!((a.editorial[1].author.as_str(), a.editorial[1].text.as_str()), ("Ed", "Check this."));
+        let copy = a.endnotes[1].id;
+        a.endnote_mut(copy).unwrap().text = Story::with_text(StoryId(0), "Changed.", ParaFormat::default());
+        Arc::make_mut(&mut a.editorial[1]).text = "Changed.".into();
+        assert_eq!(a.endnotes[0].text.text, "An endnote.");
+        assert_eq!(a.editorial[0].text, "Check this.");
+        assert_eq!(slice.endnotes[0].text.text, "An endnote.");
+        // Into another story, between existing notes.
+        let mut b = Story::with_text(StoryId(2), "x y", ParaFormat::default());
+        b.insert_endnote(0, "B first.", ParaFormat::default());
+        b.insert_endnote(b.len(), "B last.", ParaFormat::default());
+        let mid = b.text.find(' ').unwrap();
+        b.insert_story(mid, &slice);
+        b.check().unwrap();
+        let texts: Vec<_> = b.endnotes.iter().map(|n| n.text.text.as_str()).collect();
+        assert_eq!(texts, ["B first.", "An endnote.", "B last."]);
+        assert_eq!(b.editorial[0].text, "Check this.");
+    }
+
+    #[test]
+    fn extract_survives_more_markers_than_payloads() {
+        let mut a = Story::with_text(StoryId(1), "a b c d e f", ParaFormat::default());
+        for (pos, m) in [(1, FOOTNOTE_REF), (4, ENDNOTE_REF), (7, NOTE_MARK), (10, XREF_MARK)] {
+            a.insert(pos, &format!("{m}{m}"));
+        }
+        // A hostile file: two markers of each kind, at most one payload.
+        a.notes.truncate(1);
+        a.endnotes.truncate(1);
+        a.editorial.clear();
+        a.xrefs.clear();
+        for r in [0..a.len(), 2..a.len(), 0..3] {
+            let slice = a.extract(r);
+            slice.check().unwrap();
+            let mut b = Story::with_text(StoryId(2), "z", ParaFormat::default());
+            b.insert_story(1, &slice);
+            b.check().unwrap();
+        }
     }
 }

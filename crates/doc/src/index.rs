@@ -100,35 +100,42 @@ fn sort_key(s: &str) -> String {
     if k.is_empty() { s.to_lowercase() } else { k }
 }
 
+/// Record one reference's see-target or page on its topic node.
+fn record_ref(n: &mut Node, res: &Resolved) {
+    match &res.r.range {
+        IndexRange::See(t) => n.see.push(t.clone()),
+        IndexRange::SeeAlso(t) => {
+            n.see_also.push(t.clone());
+            if let Some(p) = res.pages {
+                n.pages.push(p);
+            }
+        }
+        IndexRange::SuppressPageRange => {}
+        _ => {
+            if let Some(p) = res.pages {
+                n.pages.push(p);
+            }
+        }
+    }
+}
+
 /// The index as paragraphs `(style, text)`; `page_name` formats an absolute page.
 pub fn build(spec: &IndexSpec, refs: &[Resolved], page_name: &dyn Fn(usize) -> String) -> Vec<(String, String)> {
     let mut root: BTreeMap<String, Node> = BTreeMap::new();
     for res in refs {
-        let topics: Vec<&String> = res.r.topics.iter().filter(|t| !t.trim().is_empty()).take(4).collect();
-        if topics.is_empty() {
+        // The level index is taken before blank levels are dropped, so a sort key stays with its own level.
+        let levels: Vec<(usize, &String)> = res.r.topics.iter().enumerate().filter(|(_, t)| !t.trim().is_empty()).take(4).collect();
+        if levels.is_empty() {
             continue;
         }
-        let keys: Vec<(String, String)> = topics
+        let keys: Vec<(String, String)> = levels
             .iter()
-            .enumerate()
-            .map(|(i, t)| (format!("{}\u{0}{}", sort_key(res.r.sort.get(i).filter(|s| !s.is_empty()).unwrap_or(t)), t.trim()), t.trim().to_string()))
+            .map(|&(i, t)| {
+                (format!("{}\u{0}{}", sort_key(res.r.sort.get(i).filter(|s| !s.trim().is_empty()).unwrap_or(t)), t.trim()), t.trim().to_string())
+            })
             .collect();
         let n = descend(&mut root, &keys);
-        match &res.r.range {
-            IndexRange::See(t) => n.see.push(t.clone()),
-            IndexRange::SeeAlso(t) => {
-                n.see_also.push(t.clone());
-                if let Some(p) = res.pages {
-                    n.pages.push(p);
-                }
-            }
-            IndexRange::SuppressPageRange => {}
-            _ => {
-                if let Some(p) = res.pages {
-                    n.pages.push(p);
-                }
-            }
-        }
+        record_ref(n, res);
     }
     let mut out = Vec::new();
     if !spec.title.is_empty() {
@@ -230,6 +237,23 @@ mod tests {
         let spec = IndexSpec { run_in: true, title: String::new(), section_headings: false, between_entries: " / ".into(), ..IndexSpec::default() };
         let out = build(&spec, &refs, &|p| (p + 1).to_string());
         assert_eq!(out, [("Index Level 1".into(), "Typography: kerning / adjustment  See Spacing / pairs  3 / optical  5 / leading  7".into())]);
+    }
+
+    #[test]
+    fn a_sort_key_follows_its_own_level_when_an_earlier_level_is_blank() {
+        let sorted = |topics: &[&str], sort: &[&str]| Resolved {
+            r: IndexRef {
+                topics: topics.iter().map(|s| s.to_string()).collect(),
+                sort: sort.iter().map(|s| s.to_string()).collect(),
+                range: IndexRange::CurrentPage,
+            },
+            pages: Some((0, 0)),
+        };
+        // "Beta" sorts as "Zulu", so it comes after "Delta" even though a blank level precedes it.
+        let refs = vec![sorted(&["", "Beta"], &["", "Zulu"]), sorted(&["Delta"], &[])];
+        let spec = IndexSpec { title: String::new(), section_headings: false, ..IndexSpec::default() };
+        let out: Vec<String> = build(&spec, &refs, &|p| (p + 1).to_string()).into_iter().map(|(_, t)| t).collect();
+        assert_eq!(out, ["Delta  1", "Beta  1"]);
     }
 
     #[test]

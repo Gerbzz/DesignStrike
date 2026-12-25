@@ -63,11 +63,14 @@ impl Tool for XformTool {
             PointerKind::Down => {
                 self.guides.clear();
                 self.start_rotation = None;
-                let Some(b) = cx.selection_bounds() else { return vec![] };
+                let Some(center) = (if self.id == "scale" { cx.selection_bounds().map(|b| b.center()) } else { cx.selection_transform_center() })
+                else {
+                    return vec![];
+                };
                 if self.id == "rotate" {
                     self.start_rotation = crate::snap::reference_rotation(cx);
                 }
-                self.drag = Some((b.center(), ev.pos));
+                self.drag = Some((center, ev.pos));
                 vec![Action::Begin(match self.id {
                     "rotate" => "Rotate".into(),
                     "scale" => "Scale".into(),
@@ -100,6 +103,7 @@ impl Tool for XformTool {
                                         x_edges: [false, false, false],
                                         y_edges: [false, false, false],
                                         exclude: &exclude,
+                                        exclude_guides: &[],
                                         copying: false,
                                         lengths: [None, None],
                                         angle: Some(resulting),
@@ -151,6 +155,7 @@ impl Tool for XformTool {
                                         x_edges,
                                         y_edges,
                                         exclude: &exclude,
+                                        exclude_guides: &[],
                                         copying: false,
                                         lengths: [length_on(x_edges, w, pad_x), length_on(y_edges, h, pad_y)],
                                         angle: None,
@@ -290,6 +295,28 @@ fn image_under(cx: &ToolContext, p: Point) -> Option<(SpreadRef, Point)> {
 #[derive(Default)]
 pub struct EyedropperTool;
 
+/// The palette tool only requests a preview. Adding the swatches is a separate command.
+pub struct ColorThemeTool;
+
+impl Tool for ColorThemeTool {
+    fn id(&self) -> &'static str {
+        "colorTheme"
+    }
+    fn pointer(&mut self, cx: &ToolContext, ev: &PointerEvent) -> Vec<Action> {
+        if ev.kind != PointerKind::Down {
+            return vec![];
+        }
+        let Some((_, id)) = cx.hit(ev.pos) else { return vec![] };
+        if cx.doc.item(id).and_then(|it| it.graphic()).is_none() {
+            return vec![];
+        }
+        vec![Action::Dialog("colorTheme".into(), json!({"id": id.0}))]
+    }
+    fn cursor(&self, _cx: &ToolContext, _p: Point, _m: Mods) -> Cursor {
+        Cursor::Eyedropper
+    }
+}
+
 impl Tool for EyedropperTool {
     fn id(&self) -> &'static str {
         "eyedropper"
@@ -299,20 +326,51 @@ impl Tool for EyedropperTool {
             return vec![];
         }
         let selected = !cx.selection.items.is_empty() || cx.selection.text.is_some() || cx.selection.cells.is_some();
+        let hit = cx.hit(ev.pos);
         // A placed image under the pointer is sampled (its layer may be locked: sampling changes nothing).
         if selected && let Some((sr, at)) = image_under(cx, ev.pos) {
-            // To the fill or stroke in front in the toolbox, as in InDesign.
+            // Where the image shows no opaque pixel, the engine matches the clicked object instead.
             let mut p = json!({"at": [at.x, at.y], "spread": sr});
+            if let Some((_, id)) = hit {
+                p["matchFrom"] = json!(id.0);
+            }
+            // To the fill or stroke in front in the toolbox, as in InDesign.
             if cx.stroke_in_front {
                 p["target"] = json!("stroke");
             }
             return vec![Action::Exec("color.sample".into(), p)];
         }
-        let Some((_, id)) = cx.hit(ev.pos) else { return vec![] };
+        let Some((_, id)) = hit else { return vec![] };
         if !selected {
             return vec![Action::Exec("selection.set".into(), json!({"ids": [id.0]}))];
         }
-        vec![Action::Exec("object.matchAttributes".into(), json!({"from": id.0}))]
+        // With text selected, clicking text picks up its formatting (InDesign's Eyedropper).
+        // A text frame inside a group counts too.
+        if cx.selection.text.is_some()
+            && let Some((fsr, frame)) = cx.hit_text_frame(ev.pos)
+        {
+            let p = cx.layout.to_spread(fsr, ev.pos);
+            return vec![Action::Exec("type.pickUpFormat".into(), json!({"frame": frame.0, "point": [p.x, p.y]}))];
+        }
+        // With text selected, the text takes the object's fill colour, or its stroke colour when
+        // the Stroke box is in front.
+        // Over a group the colour comes from the frontmost shape under the pointer that has one.
+        let stroke = cx.stroke_in_front;
+        let mut from = id;
+        if cx.selection.items.is_empty()
+            && let Some(it) = cx.doc.item(id)
+            && let Some((_, sp)) = cx.layout.spread_at(ev.pos)
+        {
+            let has_colour = |c: &designcraft_doc::Item| if stroke { !c.stroke.is_none() } else { !c.fill.is_none() };
+            if let Some(found) = designcraft_doc::hit_descendant(it, sp, cx.tol(4.0), &|c| !c.is_group() && has_colour(c)) {
+                from = found;
+            }
+        }
+        let mut p = json!({"from": from.0});
+        if stroke {
+            p["target"] = json!("stroke");
+        }
+        vec![Action::Exec("object.matchAttributes".into(), p)]
     }
     fn cursor(&self, _cx: &ToolContext, _p: Point, _m: Mods) -> Cursor {
         Cursor::Eyedropper

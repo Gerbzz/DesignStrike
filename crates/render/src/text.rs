@@ -7,9 +7,9 @@
 //! the greeking threshold become grey bars without touching any outline.
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
-use designcraft_compose::{ComposedStory, FrameText, Line};
+use designcraft_compose::{ComposedStory, FrameText, Line, ShownOn};
 use designcraft_doc::ItemId;
 use designcraft_fonts::FontDb;
 use designcraft_geom::{Affine, BezPath, Rect, Shape};
@@ -17,6 +17,7 @@ use vello_cpu::RenderContext;
 use vello_cpu::kurbo;
 use vello_cpu::peniko;
 
+use crate::color::overprints;
 use crate::{Frame, Renderer, color_of, rect_overlaps, screen_color};
 
 /// A text colour: solid, or a gradient swatch laid across the frame (InDesign spans a gradient on
@@ -77,8 +78,10 @@ pub(crate) struct FrameGlyphs {
 }
 
 struct Entry {
-    /// Keeps the composed story alive so its address can't be reused while cached.
-    _story: Arc<ComposedStory>,
+    /// Pins only the allocation identity used by the key. The cached paths own their data;
+    /// old story layout buffers can drop once composition/render users release them. A Weak
+    /// still prevents this allocation address from being reused by another story.
+    _story: Weak<ComposedStory>,
     glyphs: Arc<FrameGlyphs>,
     stamp: u64,
 }
@@ -89,6 +92,9 @@ pub(crate) struct GlyphCache {
     map: HashMap<(usize, ItemId), Entry>,
     elements: usize,
     clock: u64,
+    /// The clock at which eviction last found nothing it may drop (everything is in use by the
+    /// render then going on): until the next render, looking again would find the same.
+    spent: Option<u64>,
 }
 
 /// Roughly 56 bytes per element: ~110 MB of cached outlines.
@@ -108,8 +114,8 @@ impl GlyphCache {
         }
         let g = Arc::new(build(cs, ft));
         self.elements += g.elements;
-        self.map.insert(key, Entry { _story: cs.clone(), glyphs: g.clone(), stamp });
-        if self.elements > MAX_ELEMENTS {
+        self.map.insert(key, Entry { _story: Arc::downgrade(cs), glyphs: g.clone(), stamp });
+        if self.elements > MAX_ELEMENTS && self.spent != Some(self.clock) {
             self.evict();
         }
         g
@@ -121,11 +127,19 @@ impl GlyphCache {
         let mut stamps: Vec<(u64, usize, (usize, ItemId))> = self.map.iter().map(|(k, e)| (e.stamp, e.glyphs.elements, *k)).collect();
         stamps.sort_unstable_by_key(|s| s.0);
         for (stamp, n, k) in stamps {
-            if self.elements <= MAX_ELEMENTS / 2 || stamp >= self.clock {
-                break;
+            if self.elements <= MAX_ELEMENTS / 2 {
+                return;
+            }
+            if stamp >= self.clock {
+                // The rest belong to this render: nothing more to drop until the next one.
+                self.spent = Some(self.clock);
+                return;
             }
             self.map.remove(&k);
             self.elements -= n;
+        }
+        if self.elements > MAX_ELEMENTS / 2 {
+            self.spent = Some(self.clock);
         }
     }
 
@@ -154,13 +168,31 @@ fn union(r: Option<Rect>, b: Rect) -> Option<Rect> {
     Some(r.map_or(b, |r| r.union(b)))
 }
 
+/// Add a rule bar, joined onto the previous one when it continues the same stretch.
+fn push_bar(bars: &mut Vec<(String, f32, Rect)>, color: &str, tint: f32, r: Rect) {
+    match bars.last_mut() {
+        Some((c, t, last))
+            if c.as_str() == color
+                && *t == tint
+                && (last.y0 - r.y0).abs() < 1e-6
+                && (last.y1 - r.y1).abs() < 1e-6
+                && (r.x0 - last.x1).abs() < 0.5 =>
+        {
+            last.x1 = last.x1.max(r.x1);
+        }
+        _ => bars.push((color.to_owned(), tint, r)),
+    }
+}
+
 fn build_line(db: &FontDb, cs: &ComposedStory, l: &Line, vertical: bool) -> LineGlyphs {
     let mut runs: Vec<(u32, BezPath)> = Vec::new();
+    // Where each style's run is in `runs` (a line can hold many styles).
+    let mut run_of: HashMap<u32, usize> = HashMap::new();
     let mut underlines: Vec<(String, f32, Rect)> = Vec::new();
     let mut strikes: Vec<(String, f32, Rect)> = Vec::new();
     let mut glyphs = 0;
     for g in &l.glyphs {
-        if !g.visible {
+        if !g.spans_rules() {
             continue;
         }
         let style = &cs.styles[g.style as usize];
@@ -169,19 +201,12 @@ fn build_line(db: &FontDb, cs: &ComposedStory, l: &Line, vertical: bool) -> Line
                 let r = rule.rect(g.x, g.x + g.adv, designcraft_compose::rule_baseline(style, l, g));
                 // One bar per stretch, as the PDF export draws them: a bar per glyph left
                 // anti-aliased seams between the letters.
-                match bars.last_mut() {
-                    Some((color, tint, last))
-                        if *color == rule.color
-                            && *tint == rule.tint
-                            && (last.y0 - r.y0).abs() < 1e-6
-                            && (last.y1 - r.y1).abs() < 1e-6
-                            && (r.x0 - last.x1).abs() < 0.5 =>
-                    {
-                        last.x1 = last.x1.max(r.x1);
-                    }
-                    _ => bars.push((rule.color.clone(), rule.tint, r)),
-                }
+                push_bar(bars, &rule.color, rule.tint, r);
             }
+        }
+        // A tab carries the rule across its width but draws nothing itself.
+        if !g.visible {
+            continue;
         }
         let outline = db.outline(&g.face, g.gid);
         if outline.elements().is_empty() {
@@ -189,17 +214,17 @@ fn build_line(db: &FontDb, cs: &ComposedStory, l: &Line, vertical: bool) -> Line
         }
         let skew = if style.skew != 0.0 { Affine::new([1.0, 0.0, -style.skew.to_radians().tan(), 1.0, 0.0, 0.0]) } else { Affine::IDENTITY };
         let mut a = Affine::translate((g.x, l.baseline + g.y)) * skew * Affine::scale_non_uniform(g.sx, g.sy);
+        if let Some(shatai) = style.shatai_xf(g, l.baseline) {
+            a = shatai * a;
+        }
         if vertical && let Some(turn) = g.vertical_xf(l.baseline) {
             // Upright in vertical text.
             a = turn * a;
         }
-        let k = match runs.iter().position(|r| r.0 == g.style) {
-            Some(k) => k,
-            None => {
-                runs.push((g.style, BezPath::new()));
-                runs.len() - 1
-            }
-        };
+        let k = *run_of.entry(g.style).or_insert_with(|| {
+            runs.push((g.style, BezPath::new()));
+            runs.len() - 1
+        });
         let bp = &mut runs[k].1;
         for el in outline.elements() {
             bp.push(transform_el(a, *el));
@@ -236,8 +261,167 @@ fn line_box(l: &Line) -> Option<Rect> {
     Some(Rect::new(x0 - pad, l.baseline - l.ascent - pad, x1 + pad, bottom + pad))
 }
 
+/// Note anchors' marks: orange.
+const NOTE_COLOR: [u8; 3] = [243, 144, 32];
+
+/// Each note anchor of the composed frame, with its line.
+fn note_anchors<'a>(
+    st: &'a designcraft_doc::Story,
+    ft: &'a FrameText,
+) -> impl Iterator<Item = (&'a Line, &'a designcraft_compose::PlacedGlyph)> + 'a {
+    ft.lines.iter().flat_map(move |l| {
+        l.glyphs
+            .iter()
+            .filter(|g| !g.list_label && st.text.get(g.byte..).is_some_and(|t| t.starts_with(designcraft_doc::NOTE_MARK)))
+            .map(move |g| (l, g))
+    })
+}
+
+/// The orange hourglass at a note anchor at line x `x`, as tall as the line. It is drawn before
+/// the glyphs, so the text stays on top of it.
+fn note_hourglass(l: &Line, x: f64) -> BezPath {
+    let asc = l.ascent.max(4.0);
+    let (top, bot) = (l.baseline - asc * 1.08, l.baseline + l.descent.max(asc * 0.25));
+    let mid = (top + bot) / 2.0;
+    let w = (top - bot).abs() * 0.12;
+    let bulge = w * 0.3;
+    let mut p = BezPath::new();
+    p.move_to((x - w, top));
+    p.quad_to((x, top - bulge), (x + w, top));
+    p.line_to((x, mid));
+    p.line_to((x + w, bot));
+    p.quad_to((x, bot + bulge), (x - w, bot));
+    p.line_to((x, mid));
+    p.close_path();
+    p
+}
+
+/// The note anchors' hourglasses of type on a path, in frame space: each at its anchor's place
+/// along the path, turned with the path there.
+fn path_note_marks(st: &designcraft_doc::Story, ft: &FrameText, path: &BezPath, pt: &designcraft_doc::PathType) -> Vec<BezPath> {
+    let map = designcraft_compose::PathTextMap::on_path(path, pt, ft);
+    note_anchors(st, ft).filter_map(|(l, g)| Some(map.place(g.x)? * note_hourglass(l, g.x))).collect()
+}
+
+fn draw_text_indicators(ctx: &mut RenderContext, f: &Frame, cs: &ComposedStory, ft: &FrameText, m: Affine) {
+    // Text in fonts that aren't installed: pink behind the glyphs (screen only).
+    if f.opts.highlight_missing_fonts && cs.styles.iter().any(|s| s.missing_font) {
+        ctx.set_transform(m);
+        ctx.set_paint(screen_color([255, 166, 214], 255));
+        for l in &ft.lines {
+            for g in l.glyphs.iter().filter(|g| g.adv > 0.0 && cs.styles.get(g.style as usize).is_some_and(|s| s.missing_font)) {
+                ctx.fill_rect(&kurbo::Rect::new(g.x, l.baseline - l.ascent, g.x + g.adv, l.baseline + l.descent));
+            }
+        }
+    }
+    if f.opts.highlight_keeps && ft.lines.iter().any(|l| l.keep_violation) {
+        ctx.set_transform(m);
+        ctx.set_paint(screen_color([255, 236, 120], 255));
+        for l in ft.lines.iter().filter(|l| l.keep_violation) {
+            ctx.fill_rect(&kurbo::Rect::new(l.x0, l.baseline - l.ascent, l.x1, l.baseline + l.descent));
+        }
+    }
+    if f.opts.highlight_hj && ft.lines.iter().any(|l| l.hj > 0) {
+        ctx.set_transform(m);
+        for l in ft.lines.iter().filter(|l| l.hj > 0) {
+            let shade = [0u8, 0xF6, 0xEA, 0xD8][l.hj.min(3) as usize];
+            ctx.set_paint(screen_color([255, shade, [0u8, 0xB0, 0x70, 0x30][l.hj.min(3) as usize]], 255));
+            ctx.fill_rect(&kurbo::Rect::new(l.x0, l.baseline - l.ascent, l.end_x.max(l.x0 + 1.0), l.baseline + l.descent));
+        }
+    }
+    if f.opts.highlight_custom_tracking && cs.styles.iter().any(|s| s.custom_tracking) {
+        ctx.set_transform(m);
+        ctx.set_paint(screen_color([176, 236, 176], 255));
+        for l in &ft.lines {
+            for g in l.glyphs.iter().filter(|g| g.adv > 0.0 && cs.styles.get(g.style as usize).is_some_and(|s| s.custom_tracking)) {
+                ctx.fill_rect(&kurbo::Rect::new(g.x, l.baseline - l.ascent, g.x + g.adv, l.baseline + l.descent));
+            }
+        }
+    }
+    if f.opts.tag_markers && cs.styles.iter().any(|s| s.xml_tag.is_some()) {
+        ctx.set_transform(m);
+        let px = 1.0 / m.determinant().abs().sqrt().max(1e-9);
+        for l in &ft.lines {
+            let tag_of = |g: &designcraft_compose::PlacedGlyph| cs.styles.get(g.style as usize).and_then(|s| s.xml_tag.clone());
+            let gs: Vec<_> = l.glyphs.iter().filter(|g| g.len > 0).collect();
+            let mut i = 0;
+            while i < gs.len() {
+                let Some(tag) = tag_of(gs[i]) else {
+                    i += 1;
+                    continue;
+                };
+                let mut j = i + 1;
+                while j < gs.len() && tag_of(gs[j]).as_deref() == Some(tag.as_str()) {
+                    j += 1;
+                }
+                let c = f.doc.xml.tags.iter().find(|t| t.name == tag).map_or([100, 100, 220], |t| t.color);
+                ctx.set_paint(screen_color([c[0], c[1], c[2]], 255));
+                let (x0, x1) = (gs[i].x, gs[j - 1].x + gs[j - 1].adv);
+                let (top, bot) = (l.baseline - l.ascent, l.baseline + l.descent);
+                let (w, t) = (2.5 * px, px.max(0.3));
+                // [ before the element, ] after it.
+                for (x, dir) in [(x0, 1.0), (x1, -1.0)] {
+                    ctx.fill_rect(&kurbo::Rect::new(x - t / 2.0, top, x + t / 2.0, bot));
+                    for y in [top, bot - t] {
+                        let (a, b) = if dir > 0.0 { (x, x + w) } else { (x - w, x) };
+                        ctx.fill_rect(&kurbo::Rect::new(a, y, b, y + t));
+                    }
+                }
+                i = j;
+            }
+        }
+    }
+    if f.opts.change_markup && cs.styles.iter().any(|s| s.inserted) {
+        ctx.set_transform(m);
+        for l in &ft.lines {
+            for g in l.glyphs.iter().filter(|g| g.adv > 0.0 && cs.styles.get(g.style as usize).is_some_and(|s| s.inserted)) {
+                ctx.set_paint(screen_color([120, 190, 255], 110));
+                ctx.fill_rect(&kurbo::Rect::new(g.x, l.baseline - l.ascent, g.x + g.adv, l.baseline + l.descent));
+            }
+        }
+    }
+    if f.opts.note_indicators
+        && let Some(st) = f.doc.story(cs.story).filter(|st| !st.editorial.is_empty())
+    {
+        ctx.set_transform(m);
+        ctx.set_paint(screen_color(NOTE_COLOR, 255));
+        for (l, g) in note_anchors(st, ft) {
+            ctx.fill_path(&note_hourglass(l, g.x));
+        }
+    }
+    if f.opts.condition_indicators && !f.doc.conditions.is_empty() && cs.styles.iter().any(|s| s.condition.is_some()) {
+        ctx.set_transform(m);
+        let px = 1.0 / m.determinant().abs().sqrt().max(1e-9);
+        for l in &ft.lines {
+            for g in l.glyphs.iter().filter(|g| g.visible && g.adv > 0.0) {
+                let Some(name) = cs.styles.get(g.style as usize).and_then(|s| s.condition.as_deref()) else { continue };
+                let Some(c) = f.doc.conditions.iter().find(|c| c.name == name) else { continue };
+                ctx.set_paint(screen_color([c.color[0], c.color[1], c.color[2]], 255));
+                let y = l.baseline + l.descent * 0.6;
+                ctx.fill_rect(&kurbo::Rect::new(g.x, y, g.x + g.adv, y + 2.0 * px));
+            }
+        }
+    }
+}
+
 impl Renderer {
     pub(crate) fn draw_text(&mut self, ctx: &mut RenderContext, f: &Frame, cs: &Arc<ComposedStory>, ft: &FrameText, xf: Affine) {
+        self.draw_text_clipped(ctx, f, cs, ft, xf, None);
+    }
+
+    /// [`Self::draw_text`] with the frame's tables clipped to `table_clip`: a rectangle in the
+    /// space of the given transform. A cell holding nested tables passes its own rectangle, so a
+    /// nested table wider than the cell shows only the part inside it. The cell's text and
+    /// objects keep their own clipping.
+    fn draw_text_clipped(
+        &mut self,
+        ctx: &mut RenderContext,
+        f: &Frame,
+        cs: &Arc<ComposedStory>,
+        ft: &FrameText,
+        xf: Affine,
+        table_clip: Option<(Affine, Rect)>,
+    ) {
         let doc = f.doc;
         let m = f.view * xf;
         // Visible area in frame space.
@@ -247,126 +431,34 @@ impl Renderer {
         let vis = xf.inverse().transform_rect_bbox(f.visible);
         // Decorations under text (shading) and rules.
         for d in &ft.decos {
-            if !rect_overlaps(d.rect, vis) {
+            if !rect_overlaps(d.rect, vis) || d.nonprinting && f.opts.printing_only {
                 continue;
             }
             if let Some(c) = doc.resolve_color(&d.color, d.tint) {
                 ctx.set_transform(m);
                 ctx.set_paint(color_of(&c, 1.0));
-                ctx.fill_rect(&d.rect);
+                match &d.path {
+                    Some(p) => ctx.fill_path(p),
+                    None => ctx.fill_rect(&d.rect),
+                }
             }
         }
         if !ft.tables.is_empty() {
+            if let Some((cxf, r)) = table_clip {
+                ctx.set_transform(f.view * cxf);
+                ctx.push_clip_layer(&r.to_path(0.1));
+            }
             self.draw_tables(ctx, f, ft, xf);
-        }
-        // Text in fonts that aren't installed: pink behind the glyphs (screen only).
-        if f.opts.highlight_missing_fonts && cs.styles.iter().any(|s| s.missing_font) {
-            ctx.set_transform(m);
-            ctx.set_paint(screen_color([255, 166, 214], 255));
-            for l in &ft.lines {
-                for g in l.glyphs.iter().filter(|g| g.adv > 0.0 && cs.styles.get(g.style as usize).is_some_and(|s| s.missing_font)) {
-                    ctx.fill_rect(&kurbo::Rect::new(g.x, l.baseline - l.ascent, g.x + g.adv, l.baseline + l.descent));
-                }
+            if table_clip.is_some() {
+                ctx.pop_layer();
             }
         }
-        if f.opts.highlight_keeps && ft.lines.iter().any(|l| l.keep_violation) {
-            ctx.set_transform(m);
-            ctx.set_paint(screen_color([255, 236, 120], 255));
-            for l in ft.lines.iter().filter(|l| l.keep_violation) {
-                ctx.fill_rect(&kurbo::Rect::new(l.x0, l.baseline - l.ascent, l.x1, l.baseline + l.descent));
-            }
+        // Anchored objects ride on their lines, under the frame's text (as InDesign draws them):
+        // a picture whose frame reaches into the next line doesn't hide that line.
+        for o in &ft.objects {
+            self.draw_item(ctx, f, &o.object.item, xf * Affine::translate(o.origin.to_vec2()), ShownOn::Own);
         }
-        if f.opts.highlight_hj && ft.lines.iter().any(|l| l.hj > 0) {
-            ctx.set_transform(m);
-            for l in ft.lines.iter().filter(|l| l.hj > 0) {
-                let shade = [0u8, 0xF6, 0xEA, 0xD8][l.hj.min(3) as usize];
-                ctx.set_paint(screen_color([255, shade, [0u8, 0xB0, 0x70, 0x30][l.hj.min(3) as usize]], 255));
-                ctx.fill_rect(&kurbo::Rect::new(l.x0, l.baseline - l.ascent, l.end_x.max(l.x0 + 1.0), l.baseline + l.descent));
-            }
-        }
-        if f.opts.highlight_custom_tracking && cs.styles.iter().any(|s| s.custom_tracking) {
-            ctx.set_transform(m);
-            ctx.set_paint(screen_color([176, 236, 176], 255));
-            for l in &ft.lines {
-                for g in l.glyphs.iter().filter(|g| g.adv > 0.0 && cs.styles.get(g.style as usize).is_some_and(|s| s.custom_tracking)) {
-                    ctx.fill_rect(&kurbo::Rect::new(g.x, l.baseline - l.ascent, g.x + g.adv, l.baseline + l.descent));
-                }
-            }
-        }
-        if f.opts.tag_markers && cs.styles.iter().any(|s| s.xml_tag.is_some()) {
-            ctx.set_transform(m);
-            let px = 1.0 / m.determinant().abs().sqrt().max(1e-9);
-            for l in &ft.lines {
-                let tag_of = |g: &designcraft_compose::PlacedGlyph| cs.styles.get(g.style as usize).and_then(|s| s.xml_tag.clone());
-                let gs: Vec<_> = l.glyphs.iter().filter(|g| g.len > 0).collect();
-                let mut i = 0;
-                while i < gs.len() {
-                    let Some(tag) = tag_of(gs[i]) else {
-                        i += 1;
-                        continue;
-                    };
-                    let mut j = i + 1;
-                    while j < gs.len() && tag_of(gs[j]).as_deref() == Some(tag.as_str()) {
-                        j += 1;
-                    }
-                    let c = f.doc.xml.tags.iter().find(|t| t.name == tag).map_or([100, 100, 220], |t| t.color);
-                    ctx.set_paint(screen_color([c[0], c[1], c[2]], 255));
-                    let (x0, x1) = (gs[i].x, gs[j - 1].x + gs[j - 1].adv);
-                    let (top, bot) = (l.baseline - l.ascent, l.baseline + l.descent);
-                    let (w, t) = (2.5 * px, px.max(0.3));
-                    // [ before the element, ] after it.
-                    for (x, dir) in [(x0, 1.0), (x1, -1.0)] {
-                        ctx.fill_rect(&kurbo::Rect::new(x - t / 2.0, top, x + t / 2.0, bot));
-                        for y in [top, bot - t] {
-                            let (a, b) = if dir > 0.0 { (x, x + w) } else { (x - w, x) };
-                            ctx.fill_rect(&kurbo::Rect::new(a, y, b, y + t));
-                        }
-                    }
-                    i = j;
-                }
-            }
-        }
-        if f.opts.change_markup && cs.styles.iter().any(|s| s.inserted) {
-            ctx.set_transform(m);
-            for l in &ft.lines {
-                for g in l.glyphs.iter().filter(|g| g.adv > 0.0 && cs.styles.get(g.style as usize).is_some_and(|s| s.inserted)) {
-                    ctx.set_paint(screen_color([120, 190, 255], 110));
-                    ctx.fill_rect(&kurbo::Rect::new(g.x, l.baseline - l.ascent, g.x + g.adv, l.baseline + l.descent));
-                }
-            }
-        }
-        if f.opts.note_indicators
-            && let Some(st) = f.doc.story(cs.story).filter(|st| !st.editorial.is_empty())
-        {
-            // A small flag at each note anchor, in the notes' amber.
-            ctx.set_transform(m);
-            ctx.set_paint(screen_color([232, 160, 32], 255));
-            for l in &ft.lines {
-                for g in l.glyphs.iter().filter(|g| st.text.get(g.byte..).is_some_and(|t| t.starts_with(designcraft_doc::NOTE_MARK))) {
-                    let h = l.ascent.max(4.0);
-                    let mut p = BezPath::new();
-                    p.move_to((g.x - h * 0.25, l.baseline - h));
-                    p.line_to((g.x + h * 0.25, l.baseline - h));
-                    p.line_to((g.x, l.baseline - h * 0.55));
-                    p.close_path();
-                    ctx.fill_path(&p);
-                    ctx.fill_rect(&kurbo::Rect::new(g.x - h * 0.03, l.baseline - h * 0.6, g.x + h * 0.03, l.baseline + l.descent * 0.5));
-                }
-            }
-        }
-        if f.opts.condition_indicators && !f.doc.conditions.is_empty() && cs.styles.iter().any(|s| s.condition.is_some()) {
-            ctx.set_transform(m);
-            let px = 1.0 / m.determinant().abs().sqrt().max(1e-9);
-            for l in &ft.lines {
-                for g in l.glyphs.iter().filter(|g| g.visible && g.adv > 0.0) {
-                    let Some(name) = cs.styles.get(g.style as usize).and_then(|s| s.condition.as_deref()) else { continue };
-                    let Some(c) = f.doc.conditions.iter().find(|c| c.name == name) else { continue };
-                    ctx.set_paint(screen_color([c.color[0], c.color[1], c.color[2]], 255));
-                    let y = l.baseline + l.descent * 0.6;
-                    ctx.fill_rect(&kurbo::Rect::new(g.x, y, g.x + g.adv, y + 2.0 * px));
-                }
-            }
-        }
+        draw_text_indicators(ctx, f, cs, ft, m);
         let scale = m.determinant().abs().sqrt();
         let greek_px = f.opts.greek_below_px;
         let mut greek = BezPath::new();
@@ -417,8 +509,9 @@ impl Renderer {
                 self.stats.glyphs += lg.glyphs;
                 for (si, bp) in &lg.runs {
                     let st = &cs.styles[*si as usize];
-                    let fill = fill_of(*si).map(|c| (c, crate::overprints(f, &st.fill, st.fill_tint, false)));
-                    paint_glyphs(ctx, doc, area, bp, fill, stroke_of(doc, st), st.stroke_weight, st.stroke_behind_fill);
+                    let fill = fill_of(*si).map(|c| (c, crate::overprints(f, &st.fill, st.fill_tint, st.overprint_fill)));
+                    let stroke = stroke_of(doc, st).map(|c| (c, crate::overprints(f, &st.stroke, st.stroke_tint, st.overprint_stroke)));
+                    paint_glyphs(ctx, doc, area, bp, fill, stroke, st.stroke_weight, st.stroke_behind_fill);
                 }
             }
             for &i in &shown {
@@ -439,16 +532,6 @@ impl Renderer {
                 self.draw_text(ctx, f, &n.text, nft, xf * Affine::translate(n.origin.to_vec2()));
             }
         }
-        // Anchored objects ride on their lines.
-        if !ft.objects.is_empty()
-            && let Some(st) = doc.story(cs.story)
-        {
-            for o in &ft.objects {
-                if let Some(obj) = st.objects.get(o.index) {
-                    self.draw_item(ctx, f, &obj.item, xf * Affine::translate(o.origin.to_vec2()), None);
-                }
-            }
-        }
     }
 }
 
@@ -457,40 +540,217 @@ impl Renderer {
     fn draw_tables(&mut self, ctx: &mut RenderContext, f: &Frame, ft: &FrameText, xf: Affine) {
         let doc = f.doc;
         for t in &ft.tables {
-            for c in &t.cells {
-                if let Some((sw, tint)) = &c.fill
-                    && let Some(col) = doc.resolve_color(sw, *tint)
-                {
+            let fill_overprints =
+                |c: &designcraft_compose::PlacedCell| c.fill.as_ref().is_some_and(|(sw, tint)| overprints(f, sw, *tint, c.fill_overprint));
+            // Overprinting fills multiply into what is beneath, all in one layer, so the overlaps
+            // between neighbours don't darken.
+            for multiply in [false, true] {
+                let mut fills = t.cells.iter().filter(|c| c.fill.is_some() && fill_overprints(c) == multiply).peekable();
+                if fills.peek().is_none() {
+                    continue;
+                }
+                ctx.set_transform(f.view * xf);
+                if multiply {
+                    push_multiply(ctx);
+                }
+                for c in fills {
+                    let Some((sw, tint)) = &c.fill else { continue };
                     ctx.set_transform(f.view * xf);
-                    ctx.set_paint(color_of(&col, 1.0));
+                    let fill =
+                        designcraft_doc::Fill { swatch: sw.clone(), tint: *tint, gradient_angle: c.fill_angle, ..designcraft_doc::Fill::none() };
                     // Overlap neighbours by half a device pixel so adjacent fills show no seams.
                     let h = 0.5 * f.px;
-                    ctx.fill_rect(&c.rect.inflate(h, h));
+                    // All cells share the table's gradient space; it must not restart at a cell edge.
+                    if crate::set_fill_paint(ctx, doc, &fill, t.rect) {
+                        ctx.fill_rect(&c.rect.inflate(h, h));
+                    }
+                    ctx.reset_paint_transform();
+                }
+                if multiply {
+                    ctx.pop_layer();
                 }
             }
             for c in &t.cells {
-                if let Some(g) = &c.graphic {
+                if !c.diagonals_in_front {
+                    draw_cell_diagonals(ctx, f, xf, c);
+                }
+                if c.clip_contents {
                     ctx.set_transform(f.view * xf);
-                    ctx.push_clip_layer(&c.clip.to_path(0.1));
-                    self.draw_graphic(ctx, f, g, xf * Affine::translate((c.clip.x0, c.clip.y0)));
+                    ctx.push_clip_layer(&c.rect.to_path(0.1));
+                }
+                if let Some(g) = &c.graphic {
+                    self.draw_cell_graphic(ctx, f, xf, c, g);
+                } else if let Some(cft) = c.text.frames.first() {
+                    self.draw_text_clipped(ctx, f, &c.text, cft, xf * c.text_xf(), Some((xf, c.rect)));
+                }
+                if c.clip_contents {
                     ctx.set_transform(f.view * xf);
                     ctx.pop_layer();
-                } else if let Some(cft) = c.text.frames.first() {
-                    self.draw_text(ctx, f, &c.text, cft, xf * Affine::translate(c.origin.to_vec2()));
+                }
+                if c.diagonals_in_front {
+                    draw_cell_diagonals(ctx, f, xf, c);
                 }
             }
             ctx.set_transform(f.view * xf);
             for s in &t.strokes {
-                let Some(col) = doc.resolve_color(&s.stroke.color, s.stroke.tint) else { continue };
-                ctx.set_paint(color_of(&col, 1.0));
-                ctx.set_stroke(cell_stroke(&s.stroke));
-                ctx.stroke_path(&kurbo::Line::new(s.a, s.b).to_path(0.1));
+                draw_cell_stroke(ctx, f, s, t.corner_capped(s));
             }
         }
     }
 }
 
-/// Kurbo stroke for a table edge.
+/// A cell's diagonal lines, clipped to the cell so their caps stay inside it.
+impl Renderer {
+    /// Cell `c`'s graphic `g` at its content box's top left. With Clip Contents to Cell on, Fill
+    /// Proportionally crops it to that box, as graphic cells always did; off, it overhangs.
+    fn draw_cell_graphic(
+        &mut self,
+        ctx: &mut RenderContext,
+        f: &Frame,
+        xf: Affine,
+        c: &designcraft_compose::PlacedCell,
+        g: &designcraft_doc::Graphic,
+    ) {
+        let crop = c.clip_contents && g.auto_fit == designcraft_doc::Fitting::FillProportionally;
+        if crop {
+            ctx.set_transform(f.view * xf);
+            ctx.push_clip_layer(&c.clip.to_path(0.1));
+        }
+        self.draw_graphic(ctx, f, g, xf * Affine::translate((c.clip.x0, c.clip.y0)));
+        if crop {
+            ctx.set_transform(f.view * xf);
+            ctx.pop_layer();
+        }
+    }
+}
+
+fn draw_cell_diagonals(ctx: &mut RenderContext, f: &Frame, xf: Affine, c: &designcraft_compose::PlacedCell) {
+    if c.diagonals.is_empty() {
+        return;
+    }
+    ctx.set_transform(f.view * xf);
+    ctx.push_clip_layer(&c.rect.to_path(0.1));
+    for s in &c.diagonals {
+        draw_cell_stroke(ctx, f, s, (s.a, s.b));
+    }
+    ctx.pop_layer();
+}
+
+/// One cell edge or diagonal: the gap color, then the stroke type. `capped` holds the ends the
+/// butt-ended fills (stripes, wavy, hash, the gap color) run between.
+fn draw_cell_stroke(ctx: &mut RenderContext, f: &Frame, s: &designcraft_compose::StrokeSeg, capped: (kurbo::Point, kurbo::Point)) {
+    let doc = f.doc;
+    let st = &s.stroke;
+    let Some(col) = doc.resolve_color(&st.color, st.tint) else { return };
+    let gap_col = doc.resolve_color(&st.gap_color, st.gap_tint);
+    let stroke_op = overprints(f, &st.color, st.tint, st.overprint);
+    let gap_op = overprints(f, &st.gap_color, st.gap_tint, st.gap_overprint);
+    for mark in edge_marks(doc, s, capped, 0.05 * f.px) {
+        let (paint, op) = match &mark {
+            EdgeMark::Gap(..) => match &gap_col {
+                Some(g) => (g, gap_op),
+                None => continue,
+            },
+            _ => (&col, stroke_op),
+        };
+        if op {
+            push_multiply(ctx);
+        }
+        ctx.set_paint(color_of(paint, 1.0));
+        match mark {
+            EdgeMark::Gap(a, b) => {
+                ctx.set_stroke(kurbo::Stroke::new(st.weight).with_caps(kurbo::Cap::Butt));
+                ctx.stroke_path(&kurbo::Line::new(a, b).to_path(0.1));
+            }
+            EdgeMark::Fill(outline) => ctx.fill_path(&outline),
+            EdgeMark::Line(a, b, line) => {
+                ctx.set_stroke(line.stroke(st.weight));
+                ctx.stroke_path(&kurbo::Line::new(a, b).to_path(0.1));
+            }
+        }
+        if op {
+            ctx.pop_layer();
+        }
+    }
+}
+
+/// Overprint Preview: what is drawn until the matching `pop_layer` multiplies into what is
+/// beneath, as overprinting frame fills and strokes do.
+fn push_multiply(ctx: &mut RenderContext) {
+    ctx.push_layer(None, Some(peniko::BlendMode::new(peniko::Mix::Multiply, peniko::Compose::SrcOver)), None, None, None);
+}
+
+/// How a table edge's line is drawn, its stroke type resolved.
+#[derive(Clone, Debug, PartialEq)]
+pub enum EdgeLine {
+    /// A solid line with square caps.
+    Solid,
+    /// Butt-capped dashes of this pattern.
+    Dashed(Vec<f64>),
+    /// Round dots as wide as the edge, one every two weights.
+    Dotted,
+}
+
+impl EdgeLine {
+    /// The line of a table edge `length` points long of resolved stroke type `kind`: a pattern
+    /// that can't be expanded along the edge draws solid, and so do the types drawn as fills.
+    pub fn of(kind: &designcraft_doc::StrokeType, weight: f64, length: f64) -> Self {
+        use designcraft_doc::StrokeType;
+        match kind {
+            StrokeType::Dashed { .. } => match kind.dashes(weight).filter(|p| StrokeType::expandable_dashes(p, length)) {
+                Some(p) => EdgeLine::Dashed(p),
+                None => EdgeLine::Solid,
+            },
+            StrokeType::Dotted if StrokeType::expandable_dashes(&[0.0, weight * 2.0], length) => EdgeLine::Dotted,
+            _ => EdgeLine::Solid,
+        }
+    }
+
+    /// The kurbo stroke that draws this line `weight` wide.
+    pub fn stroke(&self, weight: f64) -> kurbo::Stroke {
+        let st = kurbo::Stroke::new(weight).with_caps(kurbo::Cap::Square);
+        match self {
+            EdgeLine::Solid => st,
+            EdgeLine::Dashed(p) => st.with_caps(kurbo::Cap::Butt).with_dashes(0.0, p.iter().copied()),
+            EdgeLine::Dotted => super::stroke::dotted(st, weight),
+        }
+    }
+}
+
+/// One thing a table edge paints, in its stroke's weight.
+#[derive(Clone, Debug, PartialEq)]
+pub enum EdgeMark {
+    /// The gap colour: a solid butt-capped line between two points.
+    Gap(kurbo::Point, kurbo::Point),
+    /// The stroke colour filling an outline (stripes, wavy and hashed edges).
+    Fill(BezPath),
+    /// The stroke colour along a line between two points.
+    Line(kurbo::Point, kurbo::Point, EdgeLine),
+}
+
+/// What drawing table edge or diagonal `s` paints, in order: the gap colour under dashes, dots and
+/// stripes (when it resolves to a colour), then the stroke type. `capped` holds the ends the
+/// butt-ended fills (stripes, wavy, hash, the gap colour) run between, so they close the table's
+/// corners the way square caps do; `tolerance` flattens the fills' outlines. The caller paints
+/// the marks, and leaves them out when the stroke colour resolves to nothing.
+pub fn edge_marks(
+    doc: &designcraft_doc::Document,
+    s: &designcraft_compose::StrokeSeg,
+    capped: (kurbo::Point, kurbo::Point),
+    tolerance: f64,
+) -> Vec<EdgeMark> {
+    let kind = doc.stroke_kind(&s.stroke.kind);
+    let mut marks = Vec::new();
+    if !matches!(kind, designcraft_doc::StrokeType::Solid) && doc.resolve_color(&s.stroke.gap_color, s.stroke.gap_tint).is_some() {
+        marks.push(EdgeMark::Gap(capped.0, capped.1));
+    }
+    match kind.outline(&kurbo::Line::new(capped.0, capped.1).to_path(0.1), s.stroke.weight, tolerance) {
+        Some(o) => marks.push(EdgeMark::Fill(o)),
+        None => marks.push(EdgeMark::Line(s.a, s.b, EdgeLine::of(&kind, s.stroke.weight, s.a.distance(s.b)))),
+    }
+    marks
+}
+
 /// A run's stroke colour, if it has one.
 fn stroke_of(doc: &designcraft_doc::Document, st: &designcraft_compose::RunStyle) -> Option<TextPaint> {
     if st.stroke == designcraft_color::swatch::NONE {
@@ -499,9 +759,21 @@ fn stroke_of(doc: &designcraft_doc::Document, st: &designcraft_compose::RunStyle
     TextPaint::of(doc, &st.stroke, st.stroke_tint)
 }
 
-/// Paint glyph outlines: the fill (multiplied when it overprints), then the stroke over it. With
-/// stroke behind fill a double-width stroke goes first and the fill covers its inner half; with
-/// no fill to cover it, the glyph shapes are cut out of the stroke instead.
+/// Run `paint` in a Multiply layer when `overprint` is set.
+fn overprinting(ctx: &mut RenderContext, overprint: bool, paint: impl FnOnce(&mut RenderContext)) {
+    if overprint {
+        ctx.push_layer(None, Some(peniko::BlendMode::new(peniko::Mix::Multiply, peniko::Compose::SrcOver)), None, None, None);
+    }
+    paint(ctx);
+    if overprint {
+        ctx.pop_layer();
+    }
+}
+
+/// Paint glyph outlines: the fill, then the stroke over it, each multiplied when it overprints
+/// (`(colour, overprint)`). With stroke behind fill a double-width stroke goes first and the fill
+/// covers its inner half; with no fill to cover it, the glyph shapes are cut out of the stroke
+/// instead.
 #[allow(clippy::too_many_arguments)]
 fn paint_glyphs(
     ctx: &mut RenderContext,
@@ -509,32 +781,30 @@ fn paint_glyphs(
     area: Rect,
     bp: &BezPath,
     fill: Option<(TextPaint, bool)>,
-    stroke: Option<TextPaint>,
+    stroke: Option<(TextPaint, bool)>,
     weight: f64,
     behind: bool,
 ) {
     // A gradient paint runs across `area`; reset its transform after each use.
     let paint_fill = |ctx: &mut RenderContext| {
         let Some((c, overprint)) = &fill else { return };
-        if *overprint {
-            ctx.push_layer(None, Some(peniko::BlendMode::new(peniko::Mix::Multiply, peniko::Compose::SrcOver)), None, None, None);
-        }
-        c.set(ctx, doc, area);
-        ctx.fill_path(bp);
-        ctx.reset_paint_transform();
-        if *overprint {
-            ctx.pop_layer();
-        }
+        overprinting(ctx, *overprint, |ctx| {
+            c.set(ctx, doc, area);
+            ctx.fill_path(bp);
+            ctx.reset_paint_transform();
+        });
     };
-    let Some(sc) = stroke else {
+    let Some((sc, stroke_overprint)) = stroke else {
         paint_fill(ctx);
         return;
     };
     let paint_stroke = |ctx: &mut RenderContext, width: f64| {
-        sc.set(ctx, doc, area);
-        ctx.set_stroke(kurbo::Stroke::new(width));
-        ctx.stroke_path(bp);
-        ctx.reset_paint_transform();
+        overprinting(ctx, stroke_overprint, |ctx| {
+            sc.set(ctx, doc, area);
+            ctx.set_stroke(kurbo::Stroke::new(width));
+            ctx.stroke_path(bp);
+            ctx.reset_paint_transform();
+        });
     };
     if !behind {
         paint_fill(ctx);
@@ -545,23 +815,17 @@ fn paint_glyphs(
         paint_stroke(ctx, weight * 2.0);
         paint_fill(ctx);
     } else {
-        ctx.push_layer(None, None, None, None, None);
-        paint_stroke(ctx, weight * 2.0);
-        ctx.push_layer(None, Some(peniko::BlendMode::new(peniko::Mix::Normal, peniko::Compose::DestOut)), None, None, None);
-        ctx.fill_path(bp);
-        ctx.pop_layer();
-        ctx.pop_layer();
-    }
-}
-
-fn cell_stroke(s: &designcraft_doc::CellStroke) -> kurbo::Stroke {
-    let st = kurbo::Stroke::new(s.weight).with_caps(kurbo::Cap::Square);
-    match &s.kind {
-        designcraft_doc::StrokeType::Dashed { pattern } if !pattern.is_empty() => {
-            st.with_caps(kurbo::Cap::Butt).with_dashes(0.0, pattern.iter().copied())
-        }
-        designcraft_doc::StrokeType::Dotted => st.with_dashes(0.0, [0.0, s.weight * 2.0]).with_caps(kurbo::Cap::Round),
-        _ => st,
+        overprinting(ctx, stroke_overprint, |ctx| {
+            ctx.push_layer(None, None, None, None, None);
+            sc.set(ctx, doc, area);
+            ctx.set_stroke(kurbo::Stroke::new(weight * 2.0));
+            ctx.stroke_path(bp);
+            ctx.push_layer(None, Some(peniko::BlendMode::new(peniko::Mix::Normal, peniko::Compose::DestOut)), None, None, None);
+            ctx.fill_path(bp);
+            ctx.pop_layer();
+            ctx.pop_layer();
+            ctx.reset_paint_transform();
+        });
     }
 }
 
@@ -582,11 +846,157 @@ impl Renderer {
         ctx.set_transform(f.view * xf);
         // A gradient on type on a path spans the path's box.
         let area = path.bounding_box();
+        if f.opts.note_indicators
+            && let Some(st) = doc.story(cs.story).filter(|st| !st.editorial.is_empty())
+        {
+            ctx.set_paint(screen_color(NOTE_COLOR, 255));
+            for mark in path_note_marks(st, ft, path, pt) {
+                ctx.fill_path(&mark);
+            }
+        }
         for (si, bp) in designcraft_compose::path_glyphs(cs, ft, path, pt) {
             let st = &cs.styles[si as usize];
             let fill = TextPaint::of(doc, &st.fill, st.fill_tint).map(|c| (c, false));
-            paint_glyphs(ctx, doc, area, &bp, fill, stroke_of(doc, st), st.stroke_weight, st.stroke_behind_fill);
+            paint_glyphs(ctx, doc, area, &bp, fill, stroke_of(doc, st).map(|c| (c, false)), st.stroke_weight, st.stroke_behind_fill);
             self.stats.glyphs += 1;
         }
+    }
+}
+
+#[cfg(test)]
+mod cache_identity_tests {
+    use super::*;
+
+    fn composition() -> Arc<ComposedStory> {
+        Arc::new(ComposedStory { frames: vec![FrameText { frame: ItemId(1), ..Default::default() }], ..Default::default() })
+    }
+
+    fn rich_composition() -> (crate::Cache, Arc<ComposedStory>) {
+        let mut doc = designcraft_doc::Document::new(&Default::default());
+        for style in &mut doc.styles_mut().paragraph {
+            style.chars.underline = Some(true);
+        }
+        let layer = doc.default_layer();
+        let (_, sid) = doc
+            .add_text_frame(
+                designcraft_doc::SpreadRef::Doc(0),
+                Rect::new(36.0, 36.0, 300.0, 300.0),
+                layer,
+                "Visible decorated glyphs.",
+                designcraft_doc::ParaFormat::default(),
+            )
+            .unwrap();
+        let owner = crate::Cache::new();
+        let cs = owner.get(&doc, sid, None);
+        (owner, cs)
+    }
+
+    #[test]
+    fn cache_owns_weak_identity_and_reuses_live_glyphs() {
+        let cs = composition();
+        let mut cache = GlyphCache::default();
+        cache.tick();
+        let first = cache.get(&cs, &cs.frames[0]);
+        assert_eq!(Arc::strong_count(&cs), 1, "the glyph cache must not own the whole layout");
+        assert_eq!(Arc::weak_count(&cs), 1, "the glyph cache must still pin the allocation identity");
+        assert!(Arc::ptr_eq(&first, &cache.get(&cs, &cs.frames[0])));
+        assert_eq!(cache.len(), 1);
+    }
+
+    #[test]
+    fn make_mut_moves_to_a_new_cache_identity_without_reusing_old_paths() {
+        let mut cs = composition();
+        let old_address = Arc::as_ptr(&cs) as usize;
+        let mut cache = GlyphCache::default();
+        cache.tick();
+        let original_paths = cache.get(&cs, &cs.frames[0]);
+        Arc::make_mut(&mut cs).text_len = 5;
+        assert_ne!(Arc::as_ptr(&cs) as usize, old_address);
+        let new_paths = cache.get(&cs, &cs.frames[0]);
+        assert!(!Arc::ptr_eq(&original_paths, &new_paths));
+        assert_eq!(cache.len(), 2);
+    }
+
+    #[test]
+    fn in_flight_owner_keeps_layout_valid_then_releases_it_without_losing_outlines() {
+        let (origin, cs) = rich_composition();
+        let in_flight = cs.clone();
+        let lifetime = Arc::downgrade(&cs);
+        let mut cache = GlyphCache::default();
+        cache.tick();
+        let glyphs = cache.get(&cs, &cs.frames[0]);
+        assert!(glyphs.elements > 0);
+        let runs = glyphs.lines[0].runs.clone();
+        let underlines = glyphs.lines[0].underlines.clone();
+        assert!(!underlines.is_empty());
+        drop(cs);
+        origin.clear();
+        assert!(lifetime.upgrade().is_some());
+        assert!(!in_flight.styles.is_empty());
+        assert!(Arc::ptr_eq(&glyphs, &cache.get(&in_flight, &in_flight.frames[0])));
+        drop(in_flight);
+        assert!(lifetime.upgrade().is_none(), "only the real in-flight owner should keep the layout alive");
+        assert_eq!(glyphs.lines[0].runs, runs);
+        assert_eq!(glyphs.lines[0].underlines, underlines);
+        assert_eq!(cache.len(), 1, "no path eviction was needed");
+    }
+
+    #[test]
+    fn clearing_cache_releases_weak_identity_but_not_independently_owned_paths() {
+        let (origin, cs) = rich_composition();
+        let mut cache = GlyphCache::default();
+        cache.tick();
+        let glyphs = cache.get(&cs, &cs.frames[0]);
+        let runs = glyphs.lines[0].runs.clone();
+        assert!(glyphs.elements > 0);
+        assert_eq!(Arc::weak_count(&cs), 1);
+        cache.clear();
+        assert_eq!(Arc::weak_count(&cs), 0);
+        assert_eq!(cache.len(), 0);
+        origin.clear();
+        drop(cs);
+        assert_eq!(glyphs.lines[0].runs, runs);
+    }
+}
+
+#[cfg(test)]
+mod rule_tests {
+    use super::*;
+
+    /// A tab is not drawn, but it is a character with an advance, and InDesign underlines it:
+    /// forms rule their fill-in lines with underlined tabs (`Name ⇥⇥⇥⇥, city ⇥⇥⇥⇥`). The bars
+    /// stopped at the last letter before each tab, so an imported form lost every writing line
+    /// (#1466).
+    #[test]
+    fn an_underline_runs_across_a_tab() {
+        let mut doc = designcraft_doc::Document::new(&Default::default());
+        for style in &mut doc.styles_mut().paragraph {
+            style.chars.underline = Some(true);
+        }
+        let layer = doc.default_layer();
+        let (_, sid) = doc
+            .add_text_frame(
+                designcraft_doc::SpreadRef::Doc(0),
+                Rect::new(36.0, 36.0, 400.0, 300.0),
+                layer,
+                "Name\tCity",
+                designcraft_doc::ParaFormat::default(),
+            )
+            .unwrap();
+        let owner = crate::Cache::new();
+        let cs = owner.get(&doc, sid, None);
+        let line = &cs.frames[0].lines[0];
+        let tab = line.glyphs.iter().find(|g| g.rendered_char == '\t').expect("the tab is placed on the line");
+        assert!(!tab.visible, "a tab draws nothing itself");
+        assert!(tab.adv > 1.0, "it advances to its stop: {}", tab.adv);
+
+        let mut cache = GlyphCache::default();
+        cache.tick();
+        let glyphs = cache.get(&cs, &cs.frames[0]);
+        let bars = &glyphs.lines[0].underlines;
+        assert_eq!(bars.len(), 1, "one bar across the line, not one before the tab and one after: {bars:?}");
+        let bar = bars[0].2;
+        assert!(bar.x0 <= tab.x + 0.5, "the bar starts at the text, not at the tab: {bar:?}");
+        assert!(bar.x1 >= tab.x + tab.adv - 0.5, "the bar covers the tab's width: {bar:?}, tab {} + {}", tab.x, tab.adv);
     }
 }

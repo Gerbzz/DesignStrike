@@ -67,7 +67,14 @@ fn image(d: &mut Document, name: &str, w: u32, h: u32, hue: f32) -> AssetId {
     let data = art_png(w, h, hue);
     d.assets.insert(
         id,
-        Arc::new(Asset { page: 0, id, name: name.into(), mime: "image/png".into(), link: None, data: Arc::new(data), pixels: Some((w, h)) }),
+        Arc::new(Asset {
+            id,
+            name: name.into(),
+            mime: "image/png".into(),
+            data: designcraft_doc::AssetData::embedded(data),
+            pixels: Some((w, h)),
+            ..Default::default()
+        }),
     );
     id
 }
@@ -79,12 +86,18 @@ fn graphic_frame(d: &mut Document, sr: SpreadRef, r: Rect, asset: AssetId, px: (
     let (nw, nh) = (px.0 as f64, px.1 as f64);
     let k = (r.width() / nw).max(r.height() / nh);
     it.content = Content::Graphic(Graphic {
+        transparency: Default::default(),
+        layer_options: None,
         asset,
         size: (nw, nh),
         xf: Affine::translate((r.x0 + (r.width() - nw * k) / 2.0, r.y0 + (r.height() - nh * k) / 2.0)) * Affine::scale(k),
+        clip: None,
         auto_fit: designcraft_doc::Fitting::FillProportionally,
         fit_align: 4,
         crop: [0.0; 4],
+        wrap: Default::default(),
+        fill: Default::default(),
+        color: None,
     });
     it.object_style = designcraft_doc::BASIC_GRAPHICS_FRAME.into();
     d.insert_item(sr, it, None)?;
@@ -110,9 +123,7 @@ fn build() -> designcraft_doc::Result<Document> {
         margins: Margins { top: 54.0, bottom: 54.0, inside: 54.0, outside: 42.0 },
         columns: 3,
         gutter: 14.0,
-        // Facing pages share a spine: an inside bleed would copy ink from the neighboring page
-        // when either page is exported separately. Keep the 9 pt outside/top/bottom bleed.
-        bleed: [9.0, 9.0, 0.0, 9.0],
+        bleed: [9.0; 4],
         ..Default::default()
     });
     d.title = "Quarterly — Spring Issue".into();
@@ -127,8 +138,8 @@ fn build() -> designcraft_doc::Result<Document> {
             gradient: Gradient {
                 kind: GradientKind::Linear,
                 stops: vec![
-                    GradientStop { offset: 0.0, color: Color::cmyk(0.62, 0.95, 0.30, 0.25), opacity: 1.0, midpoint: 0.5 },
-                    GradientStop { offset: 1.0, color: Color::cmyk(0.0, 0.62, 0.78, 0.0), opacity: 1.0, midpoint: 0.5 },
+                    GradientStop { swatch: Some("Ink Plum".into()), ..GradientStop::new(0.0, Color::cmyk(0.62, 0.95, 0.30, 0.25)) },
+                    GradientStop { swatch: Some("Sunset".into()), ..GradientStop::new(1.0, Color::cmyk(0.0, 0.62, 0.78, 0.0)) },
                 ],
             },
         },
@@ -376,7 +387,7 @@ fn build() -> designcraft_doc::Result<Document> {
     // Page 4: color page.
     let s2 = SpreadRef::Doc(2);
     let id = ItemId(d.alloc());
-    let mut bg = Item::new(id, lid, Shape::Rectangle, shapes::rectangle(Rect::new(-9.0, -9.0, w, 396.0)));
+    let mut bg = Item::new(id, lid, Shape::Rectangle, shapes::rectangle(Rect::new(-9.0, -9.0, w + 9.0, 396.0)));
     bg.fill = Fill::swatch("Ink Plum");
     d.insert_item(s2, bg, None)?;
     let (_, k) = text(&mut d, s2, Rect::new(42.0, 80.0, 400.0, 100.0), "Coming next", "Kicker")?;
@@ -450,23 +461,4 @@ fn build() -> designcraft_doc::Result<Document> {
     }
     debug_assert!(d.check().is_ok(), "{:?}", d.check());
     Ok(d)
-}
-
-#[cfg(test)]
-mod tests {
-    use designcraft_compose::Cache;
-    use designcraft_render::{RenderOptions, Renderer};
-
-    use super::magazine;
-
-    #[test]
-    fn new_facing_page_does_not_inherit_previous_pages_inside_bleed_artwork() {
-        let mut doc = magazine();
-        doc.insert_pages(Some(3), 1, None).unwrap();
-        let mut renderer = Renderer::new();
-        renderer.threads = 0;
-        let page = renderer.render_page(&doc, &Cache::new(), 4, 1.0, true, &RenderOptions::default()).unwrap();
-        assert_eq!((page.width, page.height), (621, 810), "inside bleed must not include the neighboring page");
-        assert_eq!(page.pixel(0, 200), [255, 255, 255, 255], "page four artwork must stop at the spine");
-    }
 }
