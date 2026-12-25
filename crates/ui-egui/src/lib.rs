@@ -6,11 +6,10 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 
-/// DesignCraft as craft-update knows it, with its 128 px icon and accent colour: the update
-/// prompt shows both, and an AppImage's menu entry gets the icon.
+/// DesignStrike metadata for update-dialog compatibility (upstream auto-updates are disabled).
 #[cfg(not(target_arch = "wasm32"))]
 pub const UPDATE_APP: craft_update::app::App = craft_update::app::App {
-    icon_png: Some(include_bytes!("../../../assets/app-icon/hicolor/128x128/apps/ai.storyteller.designcraft.png")),
+    icon_png: Some(include_bytes!("../../../assets/branding/DesignStrike-128.png")),
     accent: Some([0x7b, 0xb5, 0x1c]),
     ..craft_update::suite::DESIGNCRAFT
 };
@@ -19,6 +18,7 @@ pub mod about;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod agents;
 pub mod appearance;
+pub mod brand;
 pub mod canvas;
 pub mod channel;
 pub mod chrome;

@@ -78,20 +78,19 @@ fn main() {
     // One compile-time identity for `--version`, About and the session record.
     println!("cargo:rustc-env=DESIGNCRAFT_BUILT_VERSION={built_version}");
 
-    println!("cargo:rerun-if-changed=../../assets/app-icon/designcraft.ico");
-    println!("cargo:rerun-if-changed=../../assets/app-icon/designcraft-nightly.ico");
+    println!("cargo:rerun-if-changed=../../assets/branding/DesignStrike.ico");
     println!("cargo:rerun-if-env-changed=DESIGNCRAFT_REQUIRE_WINRES");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
     let mut res = winresource::WindowsResource::new();
     res.set_icon(build_channel::windows_icon_path(nightly))
-        .set("ProductName", if nightly { "DesignCraft Nightly" } else { "DesignCraft" })
-        .set("FileDescription", if nightly { "DesignCraft Nightly page layout" } else { "DesignCraft page layout" })
-        .set("CompanyName", "Learning Machines LLC")
-        .set("LegalCopyright", "Copyright (c) the DesignCraft authors. MIT OR Apache-2.0.")
+        .set("ProductName", if nightly { "DesignStrike Nightly" } else { "DesignStrike" })
+        .set("FileDescription", if nightly { "DesignStrike Nightly page layout" } else { "DesignStrike page layout" })
+        .set("CompanyName", "PWDS")
+        .set("LegalCopyright", "Copyright (c) PWDS and DesignCraft contributors. MIT OR Apache-2.0.")
         .set("OriginalFilename", "designcraft.exe")
-        .set("InternalName", "designcraft");
+        .set("InternalName", "designstrike");
     if nightly {
         // The Launcher checks the PE ProductVersion against the exact feed identity, not FileVersion.
         res.set("ProductVersion", &built_version);

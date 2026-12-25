@@ -323,9 +323,9 @@ fn agents(ctx: &egui::Context, control_port: Option<u16>) -> designcraft_ui_egui
     let save_dir = dir.clone();
     let save: designcraft_ui_egui::agents::SaveFn = Box::new(move |settings, consent| match &save_dir {
         Some(dir) => cli::write_settings(dir, settings, consent).map_err(|e| format!("couldn't save the agent settings: {e}")),
-        None => Err("DesignCraft has no settings folder (no home folder), so the agent settings can't be saved".into()),
+        None => Err("DesignStrike has no settings folder (no home folder), so the agent settings can't be saved".into()),
     });
-    let app = format!("DesignCraft {}", env!("CARGO_PKG_VERSION"));
+    let app = format!("DesignStrike {}", env!("CARGO_PKG_VERSION"));
     let agents = designcraft_ui_egui::agents::Agents::new(dir, app, switch, settings, save, Box::new(agent_scope)).with_consent(consent);
     match control_port {
         Some(port) => agents.launched_with_control(port),
@@ -373,18 +373,9 @@ fn open_path(path: &std::path::Path, reveal: bool, failures: &OpenerFailures, ct
         .map_err(|e| format!("couldn't show {}: {e}", path.display()))
 }
 
-/// The window, Dock, taskbar and Alt-Tab icon. macOS gets Apple's icon grid (transparent margin);
-/// elsewhere the full tile. Regenerate with `packaging/icons.sh`.
+/// The window, Dock, taskbar and Alt-Tab icon (DesignStrike original editorial-D mark).
 fn app_icon() -> Option<egui::IconData> {
-    // The Nightly keeps the artwork on its deeper field, so a dock or window list shows the channel.
-    #[cfg(target_os = "macos")]
-    let png: &[u8] = include_bytes!("../../../assets/app-icon/designcraft-macos-512.png");
-    #[cfg(not(target_os = "macos"))]
-    let png: &[u8] = if designcraft_ui_egui::channel::is_nightly() {
-        include_bytes!("../../../assets/app-icon/designcraft-nightly.png")
-    } else {
-        include_bytes!("../../../assets/app-icon/hicolor/256x256/apps/ai.storyteller.designcraft.png")
-    };
+    let png: &[u8] = include_bytes!("../../../assets/branding/DesignStrike-256.png");
     eframe::icon_data::from_png_bytes(png).map_err(|e| log::warn!("app icon: {e}")).ok()
 }
 
@@ -430,11 +421,11 @@ fn refusal_dialog(flavor: build_flavor::BuildFlavor, desktop_session: bool, maco
 /// A Nightly launch that is refused before the window: say why where the user looks.
 #[allow(clippy::disallowed_types, reason = "native refusal before any window exists")]
 fn report_launch_profile_error(error: &str) {
-    eprintln!("DesignCraft launch profile: {error}");
+    eprintln!("DesignStrike launch profile: {error}");
     if refusal_dialog(build_flavor::COMPILED, desktop_session(), cfg!(target_os = "macos")) {
         // Before any window exists, so this is not the in-frame dialog clippy.toml forbids.
         let _ = rfd::MessageDialog::new()
-            .set_title("DesignCraft Nightly")
+            .set_title("DesignStrike")
             .set_description(error)
             .set_level(rfd::MessageLevel::Error)
             .set_buttons(rfd::MessageButtons::Ok)
@@ -550,14 +541,7 @@ fn app_command(args: impl IntoIterator<Item = std::ffi::OsString>, nightly: bool
 
 fn main() -> std::process::ExitCode {
     let Some(launch) = prepare_launch() else { return std::process::ExitCode::SUCCESS };
-    // Windows: the update helper is a copy of this program started with `--finish-update`. A
-    // Nightly copy is installed and updated by the Launcher, so it never runs the updater.
-    #[cfg(windows)]
-    if !launch.nightly
-        && let Some(result) = craft_update::self_update::finish(&designcraft_ui_egui::UPDATE_APP, &std::env::args_os().skip(1).collect::<Vec<_>>())
-    {
-        std::process::exit(i32::from(result.is_err()));
-    }
+    // Upstream ArtCraft auto-update / self-update is intentionally disabled in DesignStrike.
     // First, so every start-up record (and the engine's panic hook, installed with the first
     // Session) is captured; see `logging`.
     let logger = logging::install();
@@ -711,7 +695,7 @@ fn main() -> std::process::ExitCode {
                         // A processor chosen by `WGPU_POWER_PREF` can be the one that can't show the window.
                         let hint = if chosen_gpu { " (without WGPU_POWER_PREF it uses the one that drives your display)" } else { "" };
                         restarted = Some(format!(
-                            "The graphics processor tried first couldn't show the window, so DesignCraft started again on {} ({:?}, {:?}){hint}.",
+                            "The graphics processor tried first couldn't show the window, so DesignStrike started again on {} ({:?}, {:?}){hint}.",
                             info.name.trim(),
                             info.backend,
                             info.device_type
@@ -733,12 +717,8 @@ fn main() -> std::process::ExitCode {
                 // The craft UI framework's runtime, before the context's first pass (it refuses to install
                 // inside one): the whole interface is the framework's.
                 app.install_native_framework(&cc.egui_ctx, cc);
-                if nightly {
-                    // Installed and updated by the Launcher: never check the stable feed from here.
-                    app.set_updates_managed(Some("ArtCraft Launcher"));
-                } else {
-                    app.set_startup_update_check(true);
-                }
+                // Upstream auto-update checks are disabled in DesignStrike builds.
+                app.disable_updates();
                 if let Some(line) = restarted.or_else(|| created.status_line()) {
                     app.status(line);
                 }
@@ -768,9 +748,9 @@ fn main() -> std::process::ExitCode {
                 // Last, so the interruption is the line the user reads. Showing it is also what
                 // lets this session clear the record instead of passing it on.
                 if unclean_notice_shown {
-                    app.status("DesignCraft Nightly did not close cleanly last time. Recovered documents are listed below.");
+                    app.status("DesignStrike did not close cleanly last time. Recovered documents are listed below.");
                 } else if session_unavailable && nightly {
-                    log::warn!("another DesignCraft Nightly holds this profile's session record");
+                    log::warn!("another DesignStrike Nightly holds this profile's session record");
                 }
                 // The custom title bar's undecorated window must stay borderless, or its caption
                 // and border offset the content and the pointer on some Windows systems (#1295).

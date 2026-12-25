@@ -1703,7 +1703,7 @@ fn home_shows_the_start_screen_over_an_open_document() {
     let welcome = |h: &egui_kittest::Harness<'static, Framed>| {
         let mut out = Vec::new();
         h.output().shapes.iter().for_each(|clipped| texts(&clipped.shape, &mut out));
-        out.iter().any(|t| t == "Welcome to DesignCraft")
+        out.iter().any(|t| t == "Welcome to DesignStrike")
     };
     // `framed_window` opens a document.
     let mut h = framed_window(app(), Frame::Native, vec2(1400.0, 900.0));
