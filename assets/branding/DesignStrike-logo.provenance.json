@@ -2,11 +2,11 @@
   "app": "DesignStrike",
   "created_utc": "2026-10-23",
   "source": "Original SVG artwork created for this application at the user's request.",
-  "method": "Original manually authored SVG paths/polygons; geometry-only, two solid colors; no gradients, shadows, text, animal, embedded bitmap, stock artwork, or external references.",
+  "method": "Approved v2 Instant-Recognition PWDS Strike 512x512 transparent-corner PNG and 7-size Windows ICO; paired SVG vector retained.",
   "description": "An editorial D built from offset sheets, with a clear open counter.",
   "renderer": "Inkscape 1.4 (e7c3feb100, 2024-10-09), native SVG export at 1024 x 1024 pixels, transparent background opacity 0; no raster image editing.",
   "license": "MIT OR Apache-2.0",
-  "scope": "Product artwork in the README. Existing publisher marks, screenshots, runtime artwork, and packaged icons remain unchanged.",
+  "scope": "README product mark, runtime window/app-bar/About icons, and Windows executable icon resource. PWDS publisher mark unchanged.",
   "assets": {
     "svg": {
       "path": "assets/branding/DesignStrike-logo.svg",
@@ -15,14 +15,48 @@
     },
     "png": {
       "path": "assets/branding/DesignStrike-logo.png",
-      "sha256": "ddd1becdbcd0dede232eb5e7c89d17570bc1c7385574027ee643ab38aabc7e53",
-      "git_blob_sha": "b586bc57a6477eabc3aceb0f4d80b762be6e4a70",
+      "sha256": "e69e05bc8666a6173fe68589e580a770ee391558fec0fa602d8348d8246dbafb",
+      "git_blob_sha": "8682809a64e2f1fd0a4c2ec2cbeec29c249b73e5",
       "dimensions": [
-        1024,
-        1024
+        512,
+        512
       ],
       "mode": "RGBA",
-      "decoded_rgba_sha256": "55cba8bebdb6d3ee0073f27fdd297168a0154d44abb5c7a654d8d7bea5e77aab"
+      "decoded_rgba_sha256": "f287264d3e7efa520c6e1c38bacd32151c315952cdfb332e0b7b32fed3cdbef6"
+    },
+    "ico": {
+      "path": "assets/branding/DesignStrike.ico",
+      "sha256": "c1ba594668bbc2c091782c605cb9ac5d042e4a199202d4e52b4a64ab344f8b33",
+      "git_blob_sha": "4cc9212f4924eb8f2c49f149b25b9623c9760df5",
+      "bytes": 167996,
+      "sizes": [
+        16,
+        24,
+        32,
+        48,
+        64,
+        128,
+        256
+      ]
+    },
+    "png_256": {
+      "path": "assets/branding/DesignStrike-256.png",
+      "sha256": "879423208c985c791f977d68a2c37de629db97c9d396c5a9faadd51a103aee66",
+      "git_blob_sha": "dc9243003f577bf1adab72b5b7c5fdfa6e379e19",
+      "dimensions": [
+        256,
+        256
+      ]
+    },
+    "png_128": {
+      "path": "assets/branding/DesignStrike-128.png",
+      "sha256": "f70816ec337a180554470f20a1d9ed9bea5acae513804a570749045f6c391573",
+      "git_blob_sha": "5c5508ea6dba332cf2ce8f21f85536bd3c9c6abc",
+      "dimensions": [
+        128,
+        128
+      ]
     }
-  }
+  },
+  "updated_utc": "2026-12-26"
 }
