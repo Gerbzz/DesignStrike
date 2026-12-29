@@ -295,7 +295,7 @@ pub(crate) const SECTIONS: &[Section] = &[
             "Check Links When Opening Documents",
             "Saving",
             "Save documents as:",
-            "DesignCraft (.designcraft)",
+            "DesignStrike (.designcraft)",
             "InDesign Markup (.idml)",
         ],
         files_page,
@@ -376,8 +376,9 @@ fn agents_section(app: &mut DesignApp, ui: &mut Ui, lang: &str) {
     }
     let out = AgentsPage::new(KEY, &mut draft, &status).mcp_flag(mcp_flag).show(ui);
     if out.browsing.is_some() {
-        // DesignCraft gives the shared page no file service yet: say so rather than do nothing.
-        app.status(tr("Browse… isn't available on this page yet: type the folder's path."));
+        // The framework host's `FileService` (`DesignApp::file_panels`) owns the native folder picker
+        // and delivers the chosen folder path back into `draft` on the next settled frame.
+        ui.ctx().request_repaint();
     }
     if !out.changed {
         return;
@@ -1087,7 +1088,7 @@ fn files(ui: &mut Ui, d: &mut Dialog, lang: &str) {
             "saveFormat",
             &tr("Save documents as:"),
             &save_format,
-            &[("designcraft", "DesignCraft (.designcraft)"), ("idml", "InDesign Markup (.idml)")],
+            &[("designcraft", "DesignStrike (.designcraft)"), ("idml", "InDesign Markup (.idml)")],
             lang,
         );
         Text::new(tr("InDesign Markup: new documents are saved as .idml, and an opened .idml file is saved back to itself."))

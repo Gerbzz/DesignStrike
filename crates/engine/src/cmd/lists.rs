@@ -33,6 +33,15 @@ pub fn specs() -> Vec<CommandSpec> {
             |s, p| apply_list(s, p, ListType::Numbers)
         ),
         cmd!(
+            "list.convertToText",
+            "Convert Bullets and Numbering to Text",
+            ["Type", "Bulleted & Numbered Lists"],
+            None,
+            "{} — turns automatic bullets and numbers on the selected paragraphs into literal text and turns the list off → {converted}",
+            has_text_or_frames,
+            convert_to_text
+        ),
+        cmd!(
             "list.define",
             "Define Lists…",
             ["Type", "Bulleted & Numbered Lists"],
@@ -127,6 +136,61 @@ fn set_para_list(pf: &mut designcraft_doc::ParaFormat, styles: &designcraft_doc:
         }
         set("listHang", Value::Null, true);
     }
+}
+
+/// Converts automatic bullets and numbers on the selected paragraphs into literal text prefixes
+/// and disables automatic list formatting on those paragraphs in a single undo step.
+fn convert_to_text(s: &mut Session, _p: &Value) -> Result<Value> {
+    let targets = super::text::format_targets_pub(s);
+    if targets.is_empty() {
+        return Err(bad("list.convertToText", "select text or a text frame"));
+    }
+    let mut converted = 0usize;
+    s.edit(|d, _| {
+        let styles = d.styles.clone();
+        for t in &targets {
+            let Some(st) = d.text_story_mut(t.story, t.cell) else { continue };
+            let span = para_span(&st.text, &t.range);
+            let a = st.para_at(span.start);
+            let b = st.para_at(span.end);
+            let mut counter = designcraft_doc::ListCounter::default();
+            let mut insertions: Vec<(usize, usize, String)> = Vec::new();
+            let mut offset = 0usize;
+            for (idx, pf) in st.paras.iter().enumerate() {
+                let para_len = st.text[offset..].find('\n').map_or(st.text.len() - offset, |rel| rel);
+                let is_empty = para_len == 0;
+                let (pp, _) = styles.resolve_para(pf);
+                let label = match pp.list_type {
+                    ListType::Numbers if !is_empty => {
+                        counter.advance(&pp);
+                        Some(pp.number_label_in(&counter))
+                    }
+                    ListType::Bullets if !is_empty => Some(pp.bullet_label()),
+                    _ => None,
+                };
+                if idx >= a
+                    && idx <= b
+                    && let Some(prefix) = label
+                    && !prefix.is_empty()
+                {
+                    insertions.push((idx, offset, prefix));
+                }
+                offset = (offset + para_len + 1).min(st.text.len());
+            }
+            // Insert in reverse byte order so earlier paragraph offsets remain valid.
+            for (idx, at, prefix) in insertions.into_iter().rev() {
+                st.insert(at, &prefix);
+                if let Some(pf) = st.paras.get_mut(idx) {
+                    let (style, _) = styles.resolve_para_style(&pf.style);
+                    let list_none = serde_json::to_value(ListType::None).unwrap_or(Value::Null);
+                    let _ = pf.para.set_json("listType", if style.list_type == ListType::None { &Value::Null } else { &list_none });
+                    let _ = pf.para.set_json("listHang", &Value::Null);
+                }
+                converted += 1;
+            }
+        }
+        Ok(json!({ "converted": converted }))
+    })
 }
 
 /// The range whose paragraphs a list applies to: a selection ending where a paragraph starts (after
@@ -394,5 +458,38 @@ Flour
         let p = d.styles.resolve_para(pf).0;
         assert_eq!((p.list_type, p.left_indent, p.first_line_indent), (designcraft_doc::ListType::None, 18.0, -18.0));
         assert_eq!(pf.para, designcraft_doc::ParaAttrs::default(), "nothing left set on the paragraph");
+    }
+
+    #[test]
+    fn convert_bullets_and_numbering_to_text_replaces_list_markers_in_one_undo_step() {
+        use designcraft_doc::ListType;
+        let mut s = Session::new();
+        s.execute("file.new", &json!({})).unwrap();
+        let f = s
+            .execute(
+                "frame.create",
+                &json!({"rect": [72, 72, 400, 300], "content": "text", "text": "Alpha\nBeta\nGamma"}),
+            )
+            .unwrap();
+        let sid = f["story"].as_u64().unwrap();
+        s.execute("text.select", &json!({"story": sid, "anchor": 0, "focus": 16})).unwrap();
+        s.execute("list.numbers", &json!({"on": true})).unwrap();
+
+        let res = s.execute("list.convertToText", &json!({})).unwrap();
+        assert_eq!(res["converted"], 3);
+
+        let d = &s.doc().unwrap().doc;
+        let story = d.story(designcraft_doc::StoryId(sid)).unwrap();
+        assert_eq!(story.text, "1.\tAlpha\n2.\tBeta\n3.\tGamma");
+        for p in &story.paras {
+            assert_eq!(d.styles.resolve_para(p).0.list_type, ListType::None);
+        }
+
+        // Single undo restores live numbering and removes the literal prefixes.
+        s.execute("edit.undo", &json!({})).unwrap();
+        let d = &s.doc().unwrap().doc;
+        let story = d.story(designcraft_doc::StoryId(sid)).unwrap();
+        assert_eq!(story.text, "Alpha\nBeta\nGamma");
+        assert_eq!(d.styles.resolve_para(&story.paras[0]).0.list_type, ListType::Numbers);
     }
 }

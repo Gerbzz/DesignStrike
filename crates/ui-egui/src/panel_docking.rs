@@ -103,7 +103,7 @@ fn normalize(raw: &str) -> Option<&'static str> {
 /// The panel that holds the document area. It never moves, floats, closes or takes tabs.
 pub(crate) const CANVAS: &str = "canvas";
 /// Width of an expanded dock column.
-const COLUMN_WIDTH: f32 = 260.0;
+const COLUMN_WIDTH: f32 = 276.0;
 /// Width of an expanded column collapsed to bare icons, and the least width of an iconic column that
 /// shows its panels' names.
 const ICON_WIDTH: f32 = 37.0;

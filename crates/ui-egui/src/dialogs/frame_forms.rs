@@ -309,10 +309,6 @@ pub(crate) fn general(app: &DesignApp, ui: &mut Ui, d: &mut Dialog) {
                             TextField::new(tr("Width:"), Bind::given(shown)).id_salt("frame_form_auto_width").enabled(false).show(ui);
                         }
                     });
-                    // Maximum is for Flexible Width columns, which aren't in the document model yet.
-                    field(ui, &tr("Maximum:"), "maximum", |ui| {
-                        TextField::new(tr("Maximum:"), Bind::given(String::new())).id_salt("frame_form_maximum").enabled(false).show(ui);
-                    });
                 });
             });
             check(ui, d, "balanceColumns", &tr("Balance Columns"), true);

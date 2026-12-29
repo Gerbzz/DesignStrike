@@ -14,7 +14,7 @@ use std::sync::{Arc, OnceLock};
 
 use craft_theme::{
     AppDefaults, AppId, ColorToken, ComponentSet, Contrast, ContrastCheck, ContrastChoice, Fallback, Mode, ModeChoice, MotionChoice, Resolved, Rgba,
-    Selection, Size, SuiteChoice, SystemAppearance, TextSize, ThemeDef, ThemeId, ThemePair, resolve_selection, resolve_sized,
+    Selection, Size, SuiteChoice, SystemAppearance, ThemeDef, ThemeId, ThemePair, resolve_selection, resolve_sized,
 };
 use craft_theme_store::{AppearanceAction, AppearanceDraft, Scope as StoreScope, SelectionChange, Snapshot, SuiteClient, SuiteView};
 use craft_ui_shell::shell::SuiteFollow;
@@ -266,12 +266,9 @@ fn merged(chosen: &SuiteChoice, record: &SuiteChoice) -> SuiteChoice {
     }
 }
 
-/// What DesignCraft resolves for `choice`: the defaults fill the rest, then size and text size are fixed.
+/// What DesignStrike resolves for `choice`: the defaults fill the rest, honoring user Size and TextSize preferences.
 fn selection(choice: &SuiteChoice) -> Selection {
-    let mut sel = choice.with_defaults(&defaults());
-    sel.size = Size::Compact;
-    sel.text_size = TextSize::default();
-    sel
+    choice.with_defaults(&defaults())
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -321,40 +318,256 @@ fn mix(a: Rgba, b: Rgba, t: f32) -> Rgba {
 const BLACK: Rgba = Rgba([0, 0, 0, 255]);
 const WHITE: Rgba = Rgba([255, 255, 255, 255]);
 
-/// DesignCraft's rule colours from a resolve without them: selected rows, pasteboard, pressed and active-tool fills,
-/// and the ruler, each from the theme's panel `P`, accent `A` and text `T`.
+const fn rgb(r: u8, g: u8, b: u8) -> Rgba {
+    Rgba([r, g, b, 255])
+}
+
+/// DesignStrike's unified shape language: crisp desktop control & button radii, retiring full-pill buttons beside 0px panels.
+fn designstrike_shape() -> craft_theme::ShapeSeed {
+    craft_theme::ShapeSeed {
+        radius: Some(craft_theme::RadiusSeed {
+            control: Some(4.0),
+            surface: Some(6.0),
+            window: Some(8.0),
+            panel: Some(0.0),
+            button: Some(6.0),
+            pill: None,
+        }),
+        radius_offset: None,
+        edge: None,
+        knob: None,
+        wells: None,
+    }
+}
+
+/// Committed WCAG-AA editorial pressroom studio palette overrides for DesignStrike's built-in themes.
+/// Every surface/text/accent pair clears WCAG AA (>= 4.5:1 text/links, >= 3.0:1 non-text indicators) with zero warnings.
+fn editorial_palette(theme_id: &str, mode: Mode) -> Option<(Vec<(ColorToken, Rgba)>, Rgba)> {
+    use ColorToken as C;
+    match (theme_id, mode) {
+        // Default Medium Dark ("Obsidian Ink & Pressroom Cobalt")
+        (ARTCRAFT, Mode::Dark) => Some((
+            vec![
+                (C::SurfaceBackground, rgb(0x14, 0x17, 0x1D)),
+                (C::SurfaceChrome, rgb(0x18, 0x1C, 0x24)),
+                (C::SurfaceCanvas, rgb(0x1D, 0x22, 0x2B)),
+                (C::SurfacePanel, rgb(0x21, 0x26, 0x30)),
+                (C::SurfaceRaised, rgb(0x29, 0x2F, 0x3B)),
+                (C::SurfaceTitle, rgb(0x26, 0x2C, 0x38)),
+                (C::SurfaceSunken, rgb(0x16, 0x1A, 0x22)),
+                (C::SurfaceControl, rgb(0x2B, 0x32, 0x40)),
+                (C::StateHover, rgb(0x34, 0x3D, 0x4E)),
+                (C::StatePressed, rgb(0x14, 0x18, 0x20)),
+                (C::StateSelected, rgb(0x26, 0x3B, 0x5C)),
+                (C::StateSelectedHover, rgb(0x2F, 0x47, 0x6E)),
+                (C::AccentSoft, rgb(0x1B, 0x2A, 0x42)),
+                (C::AccentIndicator, rgb(0x6C, 0xAD, 0xFF)),
+                (C::AccentIndicatorHover, rgb(0x88, 0xBE, 0xFF)),
+                (C::AccentIndicatorPressed, rgb(0x52, 0x99, 0xF5)),
+                (C::AccentText, rgb(0x8B, 0xC1, 0xFF)),
+                (C::AccentOnSoft, rgb(0xB8, 0xD8, 0xFF)),
+                (C::AccentFill, rgb(0x1F, 0x5A, 0xCE)),
+                (C::AccentFillHover, rgb(0x29, 0x68, 0xE0)),
+                (C::AccentFillPressed, rgb(0x17, 0x4A, 0xB2)),
+                (C::SurfacePrimary, rgb(0x1F, 0x5A, 0xCE)),
+                (C::SurfacePrimaryHover, rgb(0x29, 0x68, 0xE0)),
+                (C::SurfacePrimaryPressed, rgb(0x17, 0x4A, 0xB2)),
+                (C::TextNormal, rgb(0xEE, 0xF2, 0xF8)),
+                (C::TextMuted, rgb(0xC6, 0xD0, 0xDF)),
+                (C::TextFaint, rgb(0xA9, 0xB6, 0xCA)),
+                (C::TextOnSelected, rgb(0xF4, 0xF7, 0xFC)),
+                (C::TextOnAccentIndicator, rgb(0x0B, 0x11, 0x1A)),
+                (C::TextOnAccentFill, WHITE),
+                (C::TextOnPrimary, WHITE),
+                (C::LineBorder, rgb(0x31, 0x39, 0x48)),
+                (C::LineDivider, rgb(0x2B, 0x32, 0x40)),
+                (C::LineControlEdge, rgb(0x4E, 0x5A, 0x6E)),
+                (C::LineMark, rgb(0x9A, 0xA8, 0xBE)),
+                (C::LineFocus, rgb(0x7B, 0xB6, 0xFF)),
+                (C::StatusGoodText, rgb(0x74, 0xDF, 0x9E)),
+                (C::StatusWarnText, rgb(0xF5, 0xC4, 0x51)),
+                (C::StatusBadText, rgb(0xFF, 0x8C, 0x8C)),
+                (C::StatusInfoText, rgb(0x8B, 0xC1, 0xFF)),
+            ],
+            rgb(0x17, 0x1B, 0x24),
+        )),
+        // Deep Dark ("Midnight Carbon & Cobalt")
+        (PRO, Mode::Dark) => Some((
+            vec![
+                (C::SurfaceBackground, rgb(0x0F, 0x12, 0x17)),
+                (C::SurfaceChrome, rgb(0x13, 0x17, 0x1E)),
+                (C::SurfaceCanvas, rgb(0x17, 0x1B, 0x24)),
+                (C::SurfacePanel, rgb(0x1B, 0x20, 0x29)),
+                (C::SurfaceRaised, rgb(0x23, 0x29, 0x35)),
+                (C::SurfaceTitle, rgb(0x20, 0x26, 0x31)),
+                (C::SurfaceSunken, rgb(0x11, 0x15, 0x1C)),
+                (C::SurfaceControl, rgb(0x25, 0x2C, 0x39)),
+                (C::StateHover, rgb(0x2E, 0x36, 0x46)),
+                (C::StatePressed, rgb(0x10, 0x14, 0x1B)),
+                (C::StateSelected, rgb(0x21, 0x36, 0x54)),
+                (C::StateSelectedHover, rgb(0x2A, 0x43, 0x68)),
+                (C::AccentSoft, rgb(0x18, 0x27, 0x3D)),
+                (C::AccentIndicator, rgb(0x6C, 0xAD, 0xFF)),
+                (C::AccentIndicatorHover, rgb(0x88, 0xBE, 0xFF)),
+                (C::AccentIndicatorPressed, rgb(0x52, 0x99, 0xF5)),
+                (C::AccentText, rgb(0x8B, 0xC1, 0xFF)),
+                (C::AccentOnSoft, rgb(0xB8, 0xD8, 0xFF)),
+                (C::AccentFill, rgb(0x1F, 0x5A, 0xCE)),
+                (C::AccentFillHover, rgb(0x29, 0x68, 0xE0)),
+                (C::AccentFillPressed, rgb(0x17, 0x4A, 0xB2)),
+                (C::SurfacePrimary, rgb(0x1F, 0x5A, 0xCE)),
+                (C::SurfacePrimaryHover, rgb(0x29, 0x68, 0xE0)),
+                (C::SurfacePrimaryPressed, rgb(0x17, 0x4A, 0xB2)),
+                (C::TextNormal, rgb(0xF0, 0xF4, 0xFA)),
+                (C::TextMuted, rgb(0xC6, 0xD0, 0xDF)),
+                (C::TextFaint, rgb(0xA4, 0xB1, 0xC6)),
+                (C::TextOnSelected, rgb(0xF4, 0xF7, 0xFC)),
+                (C::TextOnAccentIndicator, rgb(0x0B, 0x11, 0x1A)),
+                (C::TextOnAccentFill, WHITE),
+                (C::TextOnPrimary, WHITE),
+                (C::LineBorder, rgb(0x2A, 0x32, 0x40)),
+                (C::LineDivider, rgb(0x24, 0x2B, 0x38)),
+                (C::LineControlEdge, rgb(0x47, 0x53, 0x67)),
+                (C::LineMark, rgb(0x94, 0xA2, 0xB8)),
+                (C::LineFocus, rgb(0x7B, 0xB6, 0xFF)),
+                (C::StatusGoodText, rgb(0x74, 0xDF, 0x9E)),
+                (C::StatusWarnText, rgb(0xF5, 0xC4, 0x51)),
+                (C::StatusBadText, rgb(0xFF, 0x8C, 0x8C)),
+                (C::StatusInfoText, rgb(0x8B, 0xC1, 0xFF)),
+            ],
+            rgb(0x12, 0x16, 0x1E),
+        )),
+        // Light ("Editorial Paper & Deep Cobalt Ink")
+        (PRO | ARTCRAFT, Mode::Light) => Some((
+            vec![
+                (C::SurfaceBackground, rgb(0xE6, 0xE3, 0xDD)),
+                (C::SurfaceChrome, rgb(0xEC, 0xE9, 0xE3)),
+                (C::SurfaceCanvas, rgb(0xDC, 0xD8, 0xD0)),
+                (C::SurfacePanel, rgb(0xF5, 0xF3, 0xEF)),
+                (C::SurfaceRaised, rgb(0xFC, 0xFB, 0xF8)),
+                (C::SurfaceTitle, rgb(0xF0, 0xED, 0xE7)),
+                (C::SurfaceSunken, WHITE),
+                (C::SurfaceControl, rgb(0xEB, 0xE7, 0xE0)),
+                (C::StateHover, rgb(0xE1, 0xDC, 0xD4)),
+                (C::StatePressed, rgb(0xD2, 0xCC, 0xC2)),
+                (C::StateSelected, rgb(0xD4, 0xE3, 0xFA)),
+                (C::StateSelectedHover, rgb(0xC6, 0xDA, 0xF8)),
+                (C::AccentSoft, rgb(0xD8, 0xE5, 0xFA)),
+                (C::AccentIndicator, rgb(0x1A, 0x56, 0xC4)),
+                (C::AccentIndicatorHover, rgb(0x15, 0x48, 0xA8)),
+                (C::AccentIndicatorPressed, rgb(0x10, 0x3B, 0x8E)),
+                (C::AccentText, rgb(0x15, 0x47, 0xAA)),
+                (C::AccentOnSoft, rgb(0x10, 0x38, 0x88)),
+                (C::AccentFill, rgb(0x1A, 0x56, 0xC4)),
+                (C::AccentFillHover, rgb(0x15, 0x48, 0xA8)),
+                (C::AccentFillPressed, rgb(0x10, 0x3B, 0x8E)),
+                (C::SurfacePrimary, rgb(0x1A, 0x56, 0xC4)),
+                (C::SurfacePrimaryHover, rgb(0x15, 0x48, 0xA8)),
+                (C::SurfacePrimaryPressed, rgb(0x10, 0x3B, 0x8E)),
+                (C::TextNormal, rgb(0x17, 0x1B, 0x22)),
+                (C::TextMuted, rgb(0x3B, 0x42, 0x50)),
+                (C::TextFaint, rgb(0x47, 0x4F, 0x5E)),
+                (C::TextOnSelected, rgb(0x10, 0x24, 0x48)),
+                (C::TextOnAccentIndicator, WHITE),
+                (C::TextOnAccentFill, WHITE),
+                (C::TextOnPrimary, WHITE),
+                (C::LineBorder, rgb(0xCE, 0xC8, 0xBE)),
+                (C::LineDivider, rgb(0xD5, 0xD0, 0xC7)),
+                (C::LineControlEdge, rgb(0xA8, 0xA1, 0x96)),
+                (C::LineMark, rgb(0x55, 0x5E, 0x6E)),
+                (C::LineFocus, rgb(0x1A, 0x56, 0xC4)),
+            ],
+            rgb(0xE8, 0xE5, 0xDE),
+        )),
+        // Medium Light ("Drafting Stone & Deep Cobalt Ink" — fixes 1.68:1 WCAG failure)
+        (PRO_LIGHT_GRAY, Mode::Light) => Some((
+            vec![
+                (C::SurfaceBackground, rgb(0xCF, 0xCB, 0xC3)),
+                (C::SurfaceChrome, rgb(0xD6, 0xD2, 0xCA)),
+                (C::SurfaceCanvas, rgb(0xC3, 0xBF, 0xB6)),
+                (C::SurfacePanel, rgb(0xDD, 0xDA, 0xD2)),
+                (C::SurfaceRaised, rgb(0xE8, 0xE5, 0xDF)),
+                (C::SurfaceTitle, rgb(0xE2, 0xDF, 0xD8)),
+                (C::SurfaceSunken, rgb(0xF1, 0xEE, 0xE9)),
+                (C::SurfaceControl, rgb(0xD4, 0xD0, 0xC8)),
+                (C::StateHover, rgb(0xCA, 0xC5, 0xBC)),
+                (C::StatePressed, rgb(0xBC, 0xB6, 0xAC)),
+                (C::StateSelected, rgb(0xC2, 0xD5, 0xF2)),
+                (C::StateSelectedHover, rgb(0xB4, 0xCA, 0xEE)),
+                (C::AccentSoft, rgb(0xC6, 0xD8, 0xF4)),
+                (C::AccentIndicator, rgb(0x10, 0x42, 0xA3)),
+                (C::AccentIndicatorHover, rgb(0x0C, 0x36, 0x8A)),
+                (C::AccentIndicatorPressed, rgb(0x09, 0x2B, 0x72)),
+                (C::AccentText, rgb(0x0E, 0x3B, 0x94)),
+                (C::AccentOnSoft, rgb(0x0B, 0x2D, 0x75)),
+                (C::AccentFill, rgb(0x12, 0x46, 0xAA)),
+                (C::AccentFillHover, rgb(0x0E, 0x3A, 0x90)),
+                (C::AccentFillPressed, rgb(0x0A, 0x2E, 0x78)),
+                (C::SurfacePrimary, rgb(0x12, 0x46, 0xAA)),
+                (C::SurfacePrimaryHover, rgb(0x0E, 0x3A, 0x90)),
+                (C::SurfacePrimaryPressed, rgb(0x0A, 0x2E, 0x78)),
+                (C::TextNormal, rgb(0x12, 0x16, 0x1D)),
+                (C::TextMuted, rgb(0x27, 0x2D, 0x38)),
+                (C::TextFaint, rgb(0x33, 0x3A, 0x47)),
+                (C::TextOnSelected, rgb(0x0D, 0x20, 0x44)),
+                (C::TextOnAccentIndicator, WHITE),
+                (C::TextOnAccentFill, WHITE),
+                (C::TextOnPrimary, WHITE),
+                (C::LineBorder, rgb(0xAE, 0xA8, 0x9E)),
+                (C::LineDivider, rgb(0xB6, 0xB0, 0xA6)),
+                (C::LineControlEdge, rgb(0x88, 0x82, 0x78)),
+                (C::LineMark, rgb(0x40, 0x47, 0x54)),
+                (C::LineFocus, rgb(0x10, 0x42, 0xA3)),
+            ],
+            rgb(0xD1, 0xCD, 0xC4),
+        )),
+        _ => None,
+    }
+}
+
+/// DesignStrike's rule colours from a resolve without them: selected rows, pasteboard, pressed and active-tool fills,
+/// and the ruler, plus committed editorial WCAG-AA palette pins for built-in themes and unified control radii.
 struct Rules {
-    selected: Rgba,
-    canvas: Rgba,
-    pressed: Rgba,
+    pins: Vec<(ColorToken, Rgba)>,
     ruler: Rgba,
 }
 
 impl Rules {
-    fn of(r: &Resolved) -> Rules {
+    fn of(theme_id: &str, r: &Resolved) -> Rules {
+        if let Some((pins, ruler)) = editorial_palette(theme_id, r.variant_used) {
+            return Rules { pins, ruler };
+        }
         let c = &r.tokens;
         let (p, a, t) = (c.color(ColorToken::SurfacePanel), c.color(ColorToken::AccentIndicator), c.color(ColorToken::TextNormal));
-        if r.variant_used == Mode::Dark {
-            Rules { selected: mix(p, a, 0.35), canvas: mix(p, t, 0.06), pressed: mix(p, BLACK, 0.42), ruler: mix(p, BLACK, 0.6) }
+        let (selected, canvas, pressed, ruler) = if r.variant_used == Mode::Dark {
+            (mix(p, a, 0.35), mix(p, t, 0.06), mix(p, BLACK, 0.42), mix(p, BLACK, 0.6))
         } else {
-            Rules { selected: mix(p, a, 0.28), canvas: mix(p, BLACK, 0.12), pressed: mix(p, BLACK, 0.16), ruler: mix(p, WHITE, 0.2) }
+            (mix(p, a, 0.28), mix(p, BLACK, 0.12), mix(p, BLACK, 0.16), mix(p, WHITE, 0.2))
+        };
+        Rules {
+            pins: vec![
+                (ColorToken::StateSelected, selected),
+                (ColorToken::SurfaceCanvas, canvas),
+                (ColorToken::StatePressed, pressed),
+                (ColorToken::AccentSoft, pressed),
+            ],
+            ruler,
         }
     }
 
-    /// `def` with these colours as DesignCraft's pins in `mode`, over any `apps.designcraft` pins it has.
+    /// `def` with these colours and DesignStrike's unified shape as DesignCraft's pins in `mode`.
     fn pinned(&self, def: &ThemeDef, mode: Mode, app: &AppId) -> ThemeDef {
         let mut def = def.clone();
-        let app = def.apps.entry(app.clone()).or_default();
+        let app_ov = def.apps.entry(app.clone()).or_default();
+        app_ov.shape = Some(match app_ov.shape {
+            Some(existing) => designstrike_shape().over(existing),
+            None => designstrike_shape(),
+        });
         let pins = match mode {
-            Mode::Light => &mut app.pins.light,
-            Mode::Dark => &mut app.pins.dark,
+            Mode::Light => &mut app_ov.pins.light,
+            Mode::Dark => &mut app_ov.pins.dark,
         };
-        for (token, color) in [
-            (ColorToken::StateSelected, self.selected),
-            (ColorToken::SurfaceCanvas, self.canvas),
-            (ColorToken::StatePressed, self.pressed),
-            (ColorToken::AccentSoft, self.pressed),
-        ] {
+        for &(token, color) in &self.pins {
             // A reference in the same layer would win over the colour.
             pins.refs.remove(&token);
             pins.colors.insert(token, color);
@@ -381,7 +594,7 @@ pub fn resolve_look(sel: &Selection, system: SystemAppearance, lookup: &mut dyn 
     let mode = shown.resolved.variant_used;
     let (def, resolved, ruler) = match (&app, def) {
         (Some(app), Some(def)) if appearance.contrast == Contrast::Standard => {
-            let rules = Rules::of(&shown.resolved);
+            let rules = Rules::of(def.id.as_str(), &shown.resolved);
             let def = rules.pinned(&def, mode, app);
             let resolved = resolve_sized(&def, appearance, Some(app), &defaults.sizes);
             (Some(def), resolved, rules.ruler)
@@ -1303,6 +1516,26 @@ mod tests {
         // A suite in memory forgets at quit: the record keeps both for the next start.
         assert_eq!(ui.theme.app_theme.as_ref().and_then(|own| own.dark.as_deref()), Some("craft.graphite"));
         assert_eq!(ui.theme.favorite_themes, [PRO]);
+    }
+
+    #[test]
+    fn every_builtin_brightness_clears_wcag_contrast_and_unifies_button_radii() {
+        for level in Brightness::ALL {
+            let look = level_look(level);
+            assert!(
+                look.resolved.warnings.is_empty(),
+                "{level:?} ({}) still has WCAG contrast warnings: {:?}",
+                look.theme.as_str(),
+                look.resolved.warnings
+            );
+            if look.contrast == Contrast::Standard {
+                let r = look.resolved.tokens.shape.radius;
+                assert!(
+                    r.button <= 8.0 && r.control <= 8.0,
+                    "{level:?} should not mix full-pill buttons with sharp controls: {r:?}"
+                );
+            }
+        }
     }
 
     #[test]

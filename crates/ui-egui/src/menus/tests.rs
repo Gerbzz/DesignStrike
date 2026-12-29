@@ -4356,17 +4356,19 @@ fn help_links_are_enabled_without_a_document() {
     assert!(!menu_enabled(&app, "view.rulers"), "other UI commands still need a document");
 }
 
-// Regression test for #248: the start screen offered no A6 sheet (it listed only the first ten presets).
+// Regression test for #248: the start screen offers every print preset across its category tabs (including A6).
 #[test]
 fn start_screen_offers_every_print_preset_including_a6() {
     let mut app = crate::DesignApp::new(designcraft_engine::Session::new(), crate::Services::default());
-    // The cards by their accessible names: a stacked card paints a name of more than ten characters as two lines
-    // ("Letter" over "- Half"), so the painted text runs no longer hold whole names.
-    let texts = start_screen_buttons(&mut app);
-    for p in designcraft_doc::build::PRESETS.iter().filter(|p| p.intent == designcraft_doc::Intent::Print) {
-        assert!(texts.iter().any(|t| t == p.name), "start screen lacks the {} card: {texts:?}", p.name);
+    let mut all_texts = Vec::new();
+    for cat in 0..5u8 {
+        app.ui.start_preset_category = cat;
+        all_texts.extend(start_screen_buttons(&mut app));
     }
-    assert!(texts.iter().any(|t| t == "A6"), "{texts:?}");
+    for p in designcraft_doc::build::PRESETS.iter().filter(|p| p.intent == designcraft_doc::Intent::Print) {
+        assert!(all_texts.iter().any(|t| t == p.name), "start screen lacks the {} card: {all_texts:?}", p.name);
+    }
+    assert!(all_texts.iter().any(|t| t == "A6"), "{all_texts:?}");
     let a6 = designcraft_doc::build::PRESETS.iter().find(|p| p.name == "A6").unwrap();
     assert!((a6.width - 105.0 * 72.0 / 25.4).abs() < 0.01 && (a6.height - 148.0 * 72.0 / 25.4).abs() < 0.01, "{a6:?}");
     let page = crate::panels::properties::PAGE_PRESETS.iter().find(|p| p.0 == "A6").expect("Properties page-size list has A6");

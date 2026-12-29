@@ -163,7 +163,7 @@ pub enum AppMenuItem {
 pub const MAC_APP_MENU: &[AppMenuItem] = &[
     AppMenuItem::Cmd { id: "dc-about", label: "About DesignStrike", command: "help.about" },
     AppMenuItem::Cmd { id: "dc-updates", label: "Check for Updates…", command: "help.checkForUpdates" },
-    AppMenuItem::Cmd { id: "dc-discord", label: "Support for DesignStrike…", command: "help.discord" },
+    AppMenuItem::Cmd { id: "dc-issues", label: "Report an Issue…", command: "help.issues" },
     AppMenuItem::Sep,
     AppMenuItem::Cmd { id: "dc-settings", label: "Settings…", command: "app.preferences" },
     AppMenuItem::Language,

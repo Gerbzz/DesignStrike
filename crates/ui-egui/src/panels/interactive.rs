@@ -935,7 +935,12 @@ mod framework {
                 }
                 Some(problems) => {
                     for (at, p) in problems.iter().enumerate() {
-                        Text::new(format!("⚠ {p}")).id_salt(("tags_problem", at)).role(TypeRole::Caption).sizing(Sizing::FillWidth).show(ui);
+                        Row::new().id_salt(("tags_problem", at)).fill_width().show(ui, |ui, _| {
+                            craft_ui_widgets::display::Icon::new(craft_ui_widgets::primitives::IconSpec::svg(crate::icons::id("warning")))
+                                .tone(craft_theme::variant::Tone::Warn)
+                                .show(ui);
+                            Text::new(p.clone()).role(TypeRole::Caption).sizing(Sizing::FillWidth).show(ui);
+                        });
                     }
                 }
                 None => {}

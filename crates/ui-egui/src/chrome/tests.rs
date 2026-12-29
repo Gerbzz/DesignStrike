@@ -1173,7 +1173,7 @@ fn the_mac_app_bar_centres_and_clears_the_traffic_lights() {
     let home = in_bar(&h, "Home");
     assert!((home.center().y - bar.center().y).abs() <= 0.5, "Home {home:?} is not on the centre line of {bar:?}");
     assert!(home.min.y >= bar.min.y + 2.0 && home.min.x >= bar.min.x + lights.leading, "{home:?} in {bar:?}, lights take {}", lights.leading);
-    for label in ["File", "Help", "Share"] {
+    for label in ["File", "Help", "Export & Package"] {
         let r = in_bar(&h, label);
         assert!((r.center().y - bar.center().y).abs() <= 0.5 && r.max.y <= bar.max.y, "{label} at {r:?} in {bar:?}");
     }
@@ -1257,7 +1257,7 @@ fn the_empty_mac_title_bar_zooms_and_moves_the_window() {
         assert!(cmds.contains(&StartDrag), "drag from {at:?}: {cmds:?}");
     }
     // The bar's controls keep their clicks and drags.
-    for label in ["Home", "Share", "File"] {
+    for label in ["Home", "Export & Package", "File"] {
         let at = in_bar(&h, label).center();
         let cmds = double_click(&mut h, at);
         assert!(!cmds.iter().any(|c| matches!(c, Maximized(_) | Minimized(_))), "double-click on {label}: {cmds:?}");
@@ -1279,7 +1279,7 @@ fn the_mac_window_is_not_movable_on_the_title_bar_controls() {
     let mut h = framed_window(app(), frame, vec2(1400.0, 900.0));
     let bar = title_bar(&h);
     let search = h.get_by(|n| n.role() == egui::accesskit::Role::TextInput && n.placeholder() == Some("Search")).rect();
-    let controls = [in_bar(&h, "Home").center(), in_bar(&h, "Share").center(), in_bar(&h, "File").center(), search.center()];
+    let controls = [in_bar(&h, "Home").center(), in_bar(&h, "Export & Package").center(), in_bar(&h, "File").center(), search.center()];
     // The OS moves the window (macOS `NSWindow.movable`) only where a press would go to the bar's free band, as the shell
     // writes it each pass: a press on a control never moves it.
     let mut movable_at = |at: egui::Pos2| {
@@ -1302,7 +1302,7 @@ fn a_narrow_window_scrolls_the_app_bar() {
     let w = 640.0;
     let mut h = test_window::open(app(), vec2(w, 600.0));
     let window = egui::Rect::from_min_size(pos2(0.0, 0.0), vec2(w, 600.0));
-    let share = rect(&h, "Share");
+    let share = rect(&h, "Export & Package");
     assert!(window.contains_rect(share), "{share:?} outside the window");
     let help = h.query_all_by_label("Help").map(|n| n.rect()).next();
     let menus_end = match help {
@@ -1323,11 +1323,11 @@ fn a_narrow_window_scrolls_the_app_bar() {
 #[test]
 fn a_wide_window_does_not_scroll_the_bars() {
     let mut h = test_window::open(app(), vec2(1400.0, 900.0));
-    let before = [rect(&h, FIRST_CONTROL), rect(&h, LAST_CONTROL), rect(&h, "Help"), rect(&h, "Share")];
+    let before = [rect(&h, FIRST_CONTROL), rect(&h, LAST_CONTROL), rect(&h, "Help"), rect(&h, "Export & Package")];
     assert!(before.iter().all(|r| r.max.x <= 1400.0), "{before:?}");
     wheel(&mut h, before[0].center(), vec2(0.0, -3000.0));
     wheel(&mut h, before[2].center(), vec2(0.0, -3000.0));
-    let after = [rect(&h, FIRST_CONTROL), rect(&h, LAST_CONTROL), rect(&h, "Help"), rect(&h, "Share")];
+    let after = [rect(&h, FIRST_CONTROL), rect(&h, LAST_CONTROL), rect(&h, "Help"), rect(&h, "Export & Package")];
     assert_eq!(after, before);
 }
 
@@ -1337,11 +1337,11 @@ fn the_app_bar_does_not_scroll_at_115_percent() {
     let w = 1400.0;
     let mut h = test_window::open_scaled(app(), vec2(w, 900.0), 1.15);
     assert_eq!(h.ctx.pixels_per_point(), 1.15);
-    let before = [rect(&h, "Help"), rect(&h, "Share")];
+    let before = [rect(&h, "Help"), rect(&h, "Export & Package")];
     assert!(before.iter().all(|r| r.max.x <= w), "{before:?}");
     wheel(&mut h, before[0].center(), vec2(0.0, -3000.0));
     wheel(&mut h, before[0].center(), vec2(-3000.0, 0.0));
-    let after = [rect(&h, "Help"), rect(&h, "Share")];
+    let after = [rect(&h, "Help"), rect(&h, "Export & Package")];
     assert_eq!(after, before, "the app bar scrolled sideways although everything fits");
 }
 

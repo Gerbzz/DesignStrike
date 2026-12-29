@@ -115,6 +115,38 @@ jobs:
           & (Join-Path $binDir $env:CLI_BIN) --version
           if ($LASTEXITCODE -ne 0) { throw "$($env:CLI_BIN) --version failed" }
 
+      - name: Run E2E GUI & CLI smoke suite
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $binDir = Join-Path 'target' "$($env:TARGET)\release"
+          $cliExe = Join-Path $binDir $env:CLI_BIN
+          $tmpDir = Join-Path ([System.IO.Path]::GetTempPath()) ("designstrike-ci-smoke-" + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Force -Path $tmpDir | Out-Null
+          try {
+            $docFile = Join-Path $tmpDir 'smoke.designcraft'
+            $pdfFile = Join-Path $tmpDir 'smoke.pdf'
+            $pngFile = Join-Path $tmpDir 'smoke.png'
+            $idmlFile = Join-Path $tmpDir 'smoke.idml'
+            $epubFile = Join-Path $tmpDir 'smoke.epub'
+            $reopenPdf = Join-Path $tmpDir 'reopen.pdf'
+            $idmlPng = Join-Path $tmpDir 'idml-reimport.png'
+            & $cliExe run --sample --export $docFile --pdf-options '{"preset":"PDF/X-4"}' --export $pdfFile --page 0 --scale 2 --export $pngFile --export $idmlFile --export $epubFile
+            if ($LASTEXITCODE -ne 0) { throw "CLI export smoke failed with exit code $LASTEXITCODE" }
+            & $cliExe validate-pdf $pdfFile --standard x4
+            if ($LASTEXITCODE -ne 0) { throw "CLI validate-pdf failed with exit code $LASTEXITCODE" }
+            & $cliExe run --in $docFile --export $reopenPdf
+            if ($LASTEXITCODE -ne 0) { throw "CLI reopen .designcraft smoke failed with exit code $LASTEXITCODE" }
+            & $cliExe run --in $idmlFile --page 0 --scale 1 --export $idmlPng
+            if ($LASTEXITCODE -ne 0) { throw "CLI reimport .idml smoke failed with exit code $LASTEXITCODE" }
+          } finally {
+            Remove-Item -Recurse -Force $tmpDir -ErrorAction SilentlyContinue
+          }
+          cargo test --locked -p designcraft-engine --lib -- cmd::lists links::tests::project_links_are_owned_by_the_fork
+          if ($LASTEXITCODE -ne 0) { throw "Engine smoke tests failed with exit code $LASTEXITCODE" }
+          cargo test --locked -p designcraft-ui-egui --test e2e_impeccable_smoke
+          if ($LASTEXITCODE -ne 0) { throw "UI E2E smoke tests failed with exit code $LASTEXITCODE" }
+
       - name: Stage portable release files
         shell: pwsh
         run: |

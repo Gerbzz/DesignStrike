@@ -489,40 +489,33 @@ mod framework {
         let (ul, st) = (chars["underline"].as_bool().unwrap_or(false), chars["strikethrough"].as_bool().unwrap_or(false));
         let mut set = None;
         group(ui, "case", 76.0, |ui, rect| {
-            let buttons: [[(&'static str, bool, bool, &str, Value); 3]; 2] = [
+            let buttons: [[(&'static str, bool, &str, Value); 3]; 2] = [
                 [
-                    ("TT", false, caps == "allCaps", "All Caps", json!({"capitalization": if caps == "allCaps" { "normal" } else { "allCaps" }})),
+                    ("all-caps", caps == "allCaps", "All Caps", json!({"capitalization": if caps == "allCaps" { "normal" } else { "allCaps" }})),
                     (
-                        "T¹",
-                        false,
+                        "superscript",
                         pos == "superscript",
                         "Superscript",
                         json!({"position": if pos == "superscript" { "normal" } else { "superscript" }}),
                     ),
-                    ("T̲", false, ul, "Underline", json!({"underline": !ul})),
+                    ("underline", ul, "Underline", json!({"underline": !ul})),
                 ],
                 [
                     (
                         "small-caps",
-                        false,
                         caps == "smallCaps",
                         "Small Caps",
                         json!({"capitalization": if caps == "smallCaps" { "normal" } else { "smallCaps" }}),
                     ),
-                    ("T₁", false, pos == "subscript", "Subscript", json!({"position": if pos == "subscript" { "normal" } else { "subscript" }})),
-                    ("T", true, st, "Strikethrough", json!({"strikethrough": !st})),
+                    ("subscript", pos == "subscript", "Subscript", json!({"position": if pos == "subscript" { "normal" } else { "subscript" }})),
+                    ("strikethrough", st, "Strikethrough", json!({"strikethrough": !st})),
                 ],
             ];
             for (row, buttons) in buttons.into_iter().enumerate() {
-                for (k, (text, struck, on, tip, attrs)) in buttons.into_iter().enumerate() {
+                for (k, (artwork, on, tip, attrs)) in buttons.into_iter().enumerate() {
                     let tip = tr(tip);
                     let clicked = cell(ui, rect, k as f32 * 26.0, row, 24.0, true, |ui, r| {
-                        // Small Caps has always been drawn, not lettered.
-                        if text == "small-caps" {
-                            kit::icon_button(ui, r, id(("case", row, k)), "small-caps", &tip, on)
-                        } else {
-                            kit::letters_button(ui, r, id(("case", row, k)), Letters { text, struck }, &tip, on)
-                        }
+                        kit::icon_button(ui, r, id(("case", row, k)), artwork, &tip, on)
                     });
                     if clicked {
                         set = Some(attrs);

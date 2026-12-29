@@ -402,26 +402,27 @@ impl DesignApp {
             self.ui.control_bar_last_mode = None;
             self.ui.control_bar_mode_chosen = false;
         }
+        let start_visible = !presenting && (self.session.active().is_none() || self.home_visible());
         if !presenting {
             chrome::app_bar(self, ui);
             if dbg {
                 eprintln!("after app bar {:?}", ui.available_rect_before_wrap());
             }
             // Drawn before `status_bar` so a bottom-docked Control panel sits below the status bar (outer-in).
-            if self.ui.control_bar && self.session.active().is_some() && self.ui.hidden_panels == 0 {
+            if self.ui.control_bar && !start_visible && self.session.active().is_some() && self.ui.hidden_panels == 0 {
                 chrome::control_bar(self, ui);
             }
             chrome::status_bar(self, ui);
             if dbg {
                 eprintln!("after status {:?}", ui.available_rect_before_wrap());
             }
-            if self.ui.hidden_panels != 1 {
+            if !start_visible && self.ui.hidden_panels != 1 {
                 toolbar::show(self, ui);
             }
         }
         egui::CentralPanel::default().frame(egui::Frame::NONE.fill(t.pasteboard)).show(ui, |ui| {
             // The panel layout holds the canvas as its protected `canvas` panel.
-            if presenting || self.ui.hidden_panels != 0 {
+            if presenting || start_visible || self.ui.hidden_panels != 0 {
                 self.canvas_area(ui, presenting);
             } else {
                 panel_docking::show(self, ui);

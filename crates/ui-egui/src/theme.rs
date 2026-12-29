@@ -60,6 +60,7 @@ pub struct Tokens {
     pub hover: Color32,
     pub tool_active: Color32,
     pub accent: Color32,
+    pub accent_text: Color32,
     pub accent_strong: Color32,
     pub row_selected: Color32,
     pub pasteboard: Color32,
@@ -135,6 +136,7 @@ impl Tokens {
             hover: c(C::StateHover),
             tool_active: c(C::StatePressed),
             accent: c(C::AccentIndicator),
+            accent_text: c(C::AccentText),
             accent_strong: c(C::AccentFill),
             row_selected: c(C::StateSelected),
             pasteboard,
@@ -546,11 +548,11 @@ pub fn semibold(size: f32) -> FontId {
 pub fn apply(ctx: &egui::Context, t: &Tokens) {
     ctx.data_mut(|d| d.insert_temp(egui::Id::NULL, *t));
     let text_styles: std::collections::BTreeMap<TextStyle, FontId> = [
-        (TextStyle::Small, FontId::proportional(10.0)),
-        (TextStyle::Body, FontId::proportional(11.0)),
-        (TextStyle::Button, FontId::proportional(11.0)),
-        (TextStyle::Heading, FontId::new(15.0, FontFamily::Name("semibold".into()))),
-        (TextStyle::Monospace, FontId::monospace(11.5)),
+        (TextStyle::Small, FontId::proportional(11.0)),
+        (TextStyle::Body, FontId::proportional(12.0)),
+        (TextStyle::Button, FontId::proportional(12.0)),
+        (TextStyle::Heading, FontId::new(15.5, FontFamily::Name("semibold".into()))),
+        (TextStyle::Monospace, FontId::monospace(12.0)),
     ]
     .into();
     let mut v = if t.dark { Visuals::dark() } else { Visuals::light() };
@@ -560,11 +562,11 @@ pub fn apply(ctx: &egui::Context, t: &Tokens) {
     v.extreme_bg_color = t.input;
     v.faint_bg_color = t.panel_darker;
     v.window_stroke = Stroke::new(1.0, t.divider);
-    v.window_corner_radius = CornerRadius::same(4);
-    v.menu_corner_radius = CornerRadius::same(4);
+    v.window_corner_radius = CornerRadius::same(6);
+    v.menu_corner_radius = CornerRadius::same(6);
     v.selection.bg_fill = t.accent_strong;
     v.selection.stroke = Stroke::new(1.0, t.text_strong);
-    v.hyperlink_color = t.accent;
+    v.hyperlink_color = t.accent_text;
     v.override_text_color = Some(t.text);
     // Each widget state's fills, radius and foreground; the borders follow below.
     for (widget, fill) in [

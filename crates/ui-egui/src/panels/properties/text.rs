@@ -216,8 +216,8 @@ pub(crate) mod framework {
         set_drop_cap, shaped_inset, show_panel, show_typography_panel, sub, text_attrs, text_frame_target, units, vec2, widgets,
     };
     use crate::framework_transform::{
-        Letters, MenuRow, Number, Quantity, button, button_width, check, choice, font_style_select, icon_button, icon_number, icon_tip, icon_toggle,
-        letters_button, menu, more_options, number_field,
+        MenuRow, Number, Quantity, button, button_width, check, choice, font_style_select, icon_button, icon_number, icon_tip, icon_toggle, menu,
+        more_options, number_field,
     };
     use crate::panels::properties::object::framework::{SwatchFor, swatch_chip};
     use craft_behavior::Mixed;
@@ -269,7 +269,11 @@ pub(crate) mod framework {
                 (st.doc.styles.character.iter().map(|p| p.name.clone()).collect(), a["characterStyle"].as_str().unwrap_or("[None]").to_string())
             }
         };
-        let ov = if tab == 0 { a["paraOverrides"].as_u64().unwrap_or(0) + a["charOverrides"].as_u64().unwrap_or(0) } else { 0 };
+        let ov = if tab == 0 {
+            a["paraOverrides"].as_u64().unwrap_or(0) + a["charOverrides"].as_u64().unwrap_or(0)
+        } else {
+            a["charOverrides"].as_u64().unwrap_or(0)
+        };
         // The current style shows `+` when the text overrides it, as InDesign's field does.
         let entries: Vec<Entry<String>> = names
             .iter()
@@ -285,10 +289,13 @@ pub(crate) mod framework {
         let id = cid(ui, ("style", tab));
         let pick = Select::new(style_kind, Bind::given(held), &entries)
             .id(id)
-            // The "Ag" sample before the name, as the native field paints it.
+            // The "Ag" sample before the name, styled cleanly for both dark and light studio themes.
             .picture(|_: &String, cx: &ContentPainterCx<'_>, rect: Rect| {
-                cx.painter.rect_filled(rect, 1.0, egui::Color32::WHITE);
-                cx.painter.text(rect.center(), egui::Align2::CENTER_CENTER, "Ag", egui::FontId::proportional(13.0), egui::Color32::BLACK);
+                let tok = crate::theme::Tokens::get(cx.painter.ctx());
+                let bg = if tok.dark { tok.panel_darker } else { egui::Color32::from_rgb(0xFA, 0xF8, 0xF4) };
+                cx.painter.rect_filled(rect, 3.0, bg);
+                cx.painter.rect_stroke(rect, 3.0, egui::Stroke::new(1.0, tok.border), egui::StrokeKind::Inside);
+                cx.painter.text(rect.center(), egui::Align2::CENTER_CENTER, "Ag", crate::theme::semibold(12.5), tok.text_strong);
             })
             .show_at(ui, sub(b, 0.0, 0.0, fw, 34.0))
             .events
@@ -315,21 +322,30 @@ pub(crate) mod framework {
         ) {
             show_panel(app, panel);
         }
-        // At the row's end: Styles panel, Clear overrides, Create new style (reading from the end).
+        // At the row's end: Load Styles, Clear overrides, Create new style (reading from the end).
         let end = b.width() - 4.0;
         let id = cid(ui, "style-load");
-        if icon_button(ui, sub(b, end - 3.0 * 23.0 - 2.0 * 12.0, 0.0, 23.0, 21.0), id, "style-load", &tr("Styles panel"), false) {
-            show_panel(app, panel);
+        let load_tip = tr(if tab == 0 { "Load Paragraph Styles…" } else { "Load Character Styles…" });
+        if icon_button(ui, sub(b, end - 3.0 * 23.0 - 2.0 * 12.0, 0.0, 23.0, FIELD_H), id, "style-load", &load_tip, false) {
+            let cmd = if tab == 0 { "app.loadParagraphStyles" } else { "app.loadCharacterStyles" };
+            let _ = app.run(cmd, json!({}));
         }
         let id = cid(ui, "style-clear");
-        if icon_button(ui, sub(b, end - 2.0 * 23.0 - 12.0, 0.0, 23.0, 21.0), id, "style-clear", &tr("Clear overrides"), false)
-            && tab == 0
-            && !cur.is_empty()
-        {
-            let _ = app.run("style.paragraph.apply", json!({"name": cur, "clearOverrides": true}));
+        let can_clear = !cur.is_empty();
+        let clear_label = tr("Clear overrides");
+        let clear_btn = craft_ui_widgets::buttons::IconButton::new(craft_ui_widgets::primitives::IconSpec::svg(crate::icons::id("style-clear")))
+            .id(id)
+            .label(clear_label.clone())
+            .tooltip(clear_label)
+            .enabled(can_clear)
+            .glyphs(craft_ui_widgets::style::GlyphRole::Tool)
+            .show_at(ui, crate::icons::small_button_at(ui, sub(b, end - 2.0 * 23.0 - 12.0, 0.0, 23.0, FIELD_H)));
+        if clear_btn.clicked() && can_clear {
+            let cmd = if tab == 0 { "style.paragraph.apply" } else { "style.character.apply" };
+            let _ = app.run(cmd, json!({"name": cur, "clearOverrides": true}));
         }
         let id = cid(ui, "style-new");
-        if icon_button(ui, sub(b, end - 23.0, 0.0, 23.0, 21.0), id, "style-new", &tr("Create new style"), false) {
+        if icon_button(ui, sub(b, end - 23.0, 0.0, 23.0, FIELD_H), id, "style-new", &tr("Create new style"), false) {
             let cmd = if tab == 0 { "style.paragraph.create" } else { "style.character.create" };
             let _ = app.run(cmd, json!({}));
         }
@@ -346,7 +362,10 @@ pub(crate) mod framework {
             let b = block(ui, FIELD_H);
             swatch_chip(app, ui, sub(b, 4.0, 2.0, 17.0, 17.0), &doc, &sw, k != 0, SwatchFor::Text);
             if k == 0 {
-                crate::framework_transform::caption(ui, Some(sub(b, 34.0, 0.0, 56.0, FIELD_H)), &tr(label));
+                let id = cid(ui, "fill-link");
+                if craft_ui_widgets::buttons::Link::new(tr(label)).id(id).show_at(ui, sub(b, 34.0, 0.0, 56.0, FIELD_H)).clicked() {
+                    show_panel(app, "swatches");
+                }
             } else {
                 let id = cid(ui, "stroke-link");
                 if craft_ui_widgets::buttons::Link::new(tr(label)).id(id).show_at(ui, sub(b, 34.0, 0.0, 56.0, FIELD_H)).clicked() {
@@ -406,15 +425,16 @@ pub(crate) mod framework {
         if let Some(Some(v)) = icon_number(ui, sub(b, half + 10.0, 1.0, 19.0, 19.0), sub(b, half + 34.0, 0.0, field_w, FIELD_H), id, "leading", n) {
             let _ = app.run("type.char", json!({"attrs": {"leading": {"kind": "points", "value": v}}}));
         }
-        icon_tip(ui, sub(b, 0.0, 27.0, 19.0, 19.0), "kerning", crate::i18n::tr(&lang, "Kerning"), true);
+        let row2_y = FIELD_H + 5.0;
+        icon_tip(ui, sub(b, 0.0, row2_y + 1.0, 19.0, 19.0), "kerning", crate::i18n::tr(&lang, "Kerning"), true);
         let id = cid(ui, "kerning");
-        kerning_field(app, ui, Some(sub(b, 24.0, 26.0, field_w, FIELD_H)), id, &c["kerning"], None);
+        kerning_field(app, ui, Some(sub(b, 24.0, row2_y, field_w, FIELD_H)), id, &c["kerning"], None);
         let id = cid(ui, "tracking");
         let n = Number::new(crate::i18n::tr(&lang, "Tracking"), c["tracking"].as_f64(), Quantity::Plain { decimals: 0 })
             .presets(TRACKING)
             .step(5.0)
             .range(-1000.0, 10000.0);
-        if let Some(Some(v)) = icon_number(ui, sub(b, half + 10.0, 27.0, 19.0, 19.0), sub(b, half + 34.0, 26.0, field_w, FIELD_H), id, "tracking", n)
+        if let Some(Some(v)) = icon_number(ui, sub(b, half + 10.0, row2_y + 1.0, 19.0, 19.0), sub(b, half + 34.0, row2_y, field_w, FIELD_H), id, "tracking", n)
         {
             let _ = app.run("type.char", json!({"attrs": {"tracking": v}}));
         }
@@ -449,14 +469,14 @@ pub(crate) mod framework {
                 let _ = app.run("type.char", json!({"attrs": {key: v / 100.0}}));
             }
         }
-        let (icon_at, field_at) = at(false, 26.0);
+        let (icon_at, field_at) = at(false, FIELD_H + 5.0);
         let id = cid(ui, "baseline-shift");
         let label = tr("Baseline Shift");
         let n = Number::new(&label, c["baselineShift"].as_f64(), Quantity::Points).range(-5000.0, 5000.0);
         if let Some(Some(v)) = icon_number(ui, icon_at, field_at, id, "baseline-shift", n) {
             let _ = app.run("type.char", json!({"attrs": {"baselineShift": v}}));
         }
-        let (icon_at, field_at) = at(true, 26.0);
+        let (icon_at, field_at) = at(true, FIELD_H + 5.0);
         let id = cid(ui, "skew");
         let label = tr("Skew (False Italic)");
         let n = Number::new(&label, c["skew"].as_f64(), Quantity::Degrees).range(-85.0, 85.0);
@@ -478,26 +498,21 @@ pub(crate) mod framework {
         let caps = c["capitalization"].as_str().unwrap_or("normal").to_string();
         let pos = c["position"].as_str().unwrap_or("normal").to_string();
         let (ul, st) = (c["underline"].as_bool().unwrap_or(false), c["strikethrough"].as_bool().unwrap_or(false));
-        let buttons: [(&str, &str, bool, Value); 6] = [
-            ("TT", "All Caps", caps == "allCaps", json!({"capitalization": if caps == "allCaps" { "normal" } else { "allCaps" }})),
+        let buttons: [(&'static str, &str, bool, Value); 6] = [
+            ("all-caps", "All Caps", caps == "allCaps", json!({"capitalization": if caps == "allCaps" { "normal" } else { "allCaps" }})),
             ("small-caps", "Small Caps", caps == "smallCaps", json!({"capitalization": if caps == "smallCaps" { "normal" } else { "smallCaps" }})),
-            ("T¹", "Superscript", pos == "superscript", json!({"position": if pos == "superscript" { "normal" } else { "superscript" }})),
-            ("T₁", "Subscript", pos == "subscript", json!({"position": if pos == "subscript" { "normal" } else { "subscript" }})),
-            ("T̲", "Underline", ul, json!({"underline": !ul})),
-            ("T", "Strikethrough", st, json!({"strikethrough": !st})),
+            ("superscript", "Superscript", pos == "superscript", json!({"position": if pos == "superscript" { "normal" } else { "superscript" }})),
+            ("subscript", "Subscript", pos == "subscript", json!({"position": if pos == "subscript" { "normal" } else { "subscript" }})),
+            ("underline", "Underline", ul, json!({"underline": !ul})),
+            ("strikethrough", "Strikethrough", st, json!({"strikethrough": !st})),
         ];
         let pitch = fw / 6.0;
-        let row = block(ui, 22.0);
-        for (i, (text, tip, on, attrs)) in buttons.into_iter().enumerate() {
-            let r = Rect::from_center_size(row.min + vec2(pitch * (i as f32 + 0.5), 11.0), vec2(26.0, 22.0));
+        let row = block(ui, FIELD_H);
+        for (i, (artwork, tip, on, attrs)) in buttons.into_iter().enumerate() {
+            let r = Rect::from_center_size(row.min + vec2(pitch * (i as f32 + 0.5), FIELD_H / 2.0), vec2(26.0, FIELD_H));
             let id = cid(ui, ("case", i));
             let label = tr(tip);
-            let clicked = if text == "small-caps" {
-                icon_toggle(ui, r, id, "small-caps", &label, on)
-            } else {
-                letters_button(ui, r, id, Letters { text, struck: i == 5 }, &label, on)
-            };
-            if clicked {
+            if icon_toggle(ui, r, id, artwork, &label, on) {
                 let _ = app.run("type.char", json!({"attrs": attrs}));
             }
         }

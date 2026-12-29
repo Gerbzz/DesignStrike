@@ -832,7 +832,9 @@ pub(crate) mod framework {
         .id_salt(("font_field_well", id))
         .show_at(ui, slot);
         // The search glyph before the family says the field opens a menu that searches.
+        // Leave clear room on the right for the dropdown chevron so text never crowds or collides with it.
         let search = FontGlyph("search");
+        let label_slot = Rect::from_min_max(slot.min + vec2(2.0, 0.0), pos2((slot.max.x - 18.0).max(slot.min.x + 20.0), slot.max.y));
         let opener = Button::new(label.clone())
             .painted(shown.clone())
             .id(id)
@@ -840,7 +842,7 @@ pub(crate) mod framework {
             .align(HAlign::Start)
             .variant(Variant::GHOST)
             .tooltip(label.clone())
-            .show_at(ui, slot);
+            .show_at(ui, label_slot);
         // The field is a combo box that holds the family: the framework's button names itself and says nothing of its value.
         ui.ctx().accesskit_node_builder(opener.response.id, |node| {
             node.set_role(egui::accesskit::Role::ComboBox);

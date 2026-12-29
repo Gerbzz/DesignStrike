@@ -9,16 +9,12 @@ use super::{CanvasLayout, DRect, DesignApp, Document, Point, Pos2, RULER, Rect, 
 pub(super) fn draw_rulers(app: &DesignApp, ui: &egui::Ui, full: Rect, rect: Rect, xf: &Xf, doc: &Document, layout: &CanvasLayout, t: &Tokens) {
     let painter = ui.painter_at(full);
     let (top, left) = ruler_rects(full, rect);
+    let corner = Rect::from_min_max(full.min, rect.min);
     painter.rect_filled(top, 0.0, t.ruler);
     painter.rect_filled(left, 0.0, t.ruler);
-    painter.rect_filled(Rect::from_min_max(full.min, rect.min), 0.0, t.ruler);
-    painter.line_segment([pos2(rect.min.x, rect.min.y - 0.25), pos2(full.max.x, rect.min.y - 0.25)], Stroke::new(0.5, t.ruler_tick));
-    painter.line_segment([pos2(rect.min.x - 0.25, rect.min.y), pos2(rect.min.x - 0.25, full.max.y)], Stroke::new(0.5, t.ruler_tick));
-    // Zero-point crosshair box.
-    let corner = Rect::from_min_max(full.min, rect.min);
-    let zc = corner.center();
-    painter.line_segment([zc - vec2(4.0, 0.0), zc + vec2(4.0, 0.0)], Stroke::new(1.0, t.ruler_tick));
-    painter.line_segment([zc - vec2(0.0, 4.0), zc + vec2(0.0, 4.0)], Stroke::new(1.0, t.ruler_tick));
+    painter.rect_filled(corner, 0.0, t.ruler);
+    painter.line_segment([pos2(rect.min.x, rect.min.y - 0.5), pos2(full.max.x, rect.min.y - 0.5)], Stroke::new(1.0, t.border));
+    painter.line_segment([pos2(rect.min.x - 0.5, rect.min.y), pos2(rect.min.x - 0.5, full.max.y)], Stroke::new(1.0, t.border));
     // While the zero point is dragged out of the corner, the rulers measure from where it would
     // land (kept on the pasteboard, as the engine keeps it) and crosshair lines show the spot.
     // Cmd-dragged, the lines are the two guides it makes; locked, a plain drag does nothing.
@@ -35,14 +31,43 @@ pub(super) fn draw_rulers(app: &DesignApp, ui: &egui::Ui, full: Rect, rect: Rect
     let zp = moving.map_or_else(|| doc.zero_point(), |(zp, _)| zp);
     let pieces = ruler_pieces(app, doc, layout, zp);
     let Some(&(_, _, origin)) = pieces.first() else { return };
-    let font = egui::FontId::proportional(9.0);
+    let font = egui::FontId::proportional(9.5);
     let tick = Stroke::new(1.0, t.ruler_tick);
-    // Horizontal: one run of ticks per piece (a page origin restarts at every page).
-    let unit = doc.settings.horizontal_units;
+    let top_painter = ui.painter_at(top);
+    draw_horizontal_ticks(&top_painter, top, xf, doc.settings.horizontal_units, &pieces, &font, tick, t.ruler_text);
+    let left_painter = ui.painter_at(left);
+    draw_vertical_ticks(&left_painter, left, xf, doc.settings.vertical_units, origin.y, &font, tick, t.ruler_text);
+    // Zero-point crosshair corner box painted cleanly on top of ruler edges.
+    let corner_painter = ui.painter_at(corner);
+    corner_painter.rect_filled(corner, 0.0, t.ruler);
+    corner_painter.line_segment([pos2(corner.max.x - 0.5, corner.min.y), pos2(corner.max.x - 0.5, corner.max.y)], Stroke::new(1.0, t.border));
+    corner_painter.line_segment([pos2(corner.min.x, corner.max.y - 0.5), pos2(corner.max.x, corner.max.y - 0.5)], Stroke::new(1.0, t.border));
+    let zc = corner.center();
+    corner_painter.line_segment([zc - vec2(4.0, 0.0), zc + vec2(4.0, 0.0)], Stroke::new(1.0, t.ruler_tick));
+    corner_painter.line_segment([zc - vec2(0.0, 4.0), zc + vec2(0.0, 4.0)], Stroke::new(1.0, t.ruler_tick));
+    // Pointer position markers clipped inside each ruler band.
+    if let Some(p) = ui.ctx().pointer_hover_pos().filter(|p| rect.contains(*p) && !pointer_elsewhere(app, ui.ctx())) {
+        let m = Stroke::new(1.0, t.accent);
+        dashed(&top_painter, pos2(p.x, top.min.y), pos2(p.x, top.max.y), m, 1.5, 1.5);
+        dashed(&left_painter, pos2(left.min.x, p.y), pos2(left.max.x, p.y), m, 1.5, 1.5);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_horizontal_ticks(
+    top_painter: &egui::Painter,
+    top: Rect,
+    xf: &Xf,
+    unit: designcraft_geom::Unit,
+    pieces: &[(f64, f64, Point)],
+    font: &egui::FontId,
+    tick: Stroke,
+    text_color: egui::Color32,
+) {
     let (major, sub) = unit.ruler_ticks(xf.zoom);
     let (v0, v1) = (xf.to_canvas(top.min).x, xf.to_canvas(pos2(top.max.x, 0.0)).x);
-    for &(from, to, o) in &pieces {
-        // The piece and the visible ruler, measured from the piece's origin.
+    let mut last_h_label_x = f32::NEG_INFINITY;
+    for &(from, to, o) in pieces {
         let (s0, s1) = (from - o.x, to - o.x);
         let (c0, c1) = ((v0 - o.x).max(s0), (v1 - o.x).min(s1));
         if !(c0.is_finite() && c1.is_finite() && c0 <= c1) {
@@ -57,56 +82,72 @@ pub(super) fn draw_rulers(app: &DesignApp, ui: &egui::Ui, full: Rect, rect: Rect
                     continue;
                 }
                 let sx = xf.to_screen(Point::new(o.x + x, 0.0)).x;
-                let len = if s == 0 {
-                    RULER
-                } else if sub % 2 == 0 && s == sub / 2 {
-                    7.0
-                } else {
-                    4.0
-                };
-                painter.line_segment([pos2(sx, top.max.y - len), pos2(sx, top.max.y)], tick);
-                if s == 0 {
+                if sx < top.min.x || sx > top.max.x {
+                    continue;
+                }
+                let len = tick_len(s, sub);
+                top_painter.line_segment([pos2(sx, top.max.y - len), pos2(sx, top.max.y)], tick);
+                if s == 0 && sx >= top.min.x + 1.0 && sx - last_h_label_x >= 18.0 {
                     let v = unit.from_pt(x);
-                    painter.text(pos2(sx + 2.0, top.min.y + 1.0), egui::Align2::LEFT_TOP, fmt_tick(v), font.clone(), t.ruler_text);
+                    top_painter.text(pos2(sx + 2.5, top.min.y + 1.5), egui::Align2::LEFT_TOP, fmt_tick(v), font.clone(), text_color);
+                    last_h_label_x = sx;
                 }
             }
             k += 1;
         }
     }
-    // Vertical.
-    let unit = doc.settings.vertical_units;
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_vertical_ticks(
+    left_painter: &egui::Painter,
+    left: Rect,
+    xf: &Xf,
+    unit: designcraft_geom::Unit,
+    origin_y: f64,
+    font: &egui::FontId,
+    tick: Stroke,
+    text_color: egui::Color32,
+) {
     let (major, sub) = unit.ruler_ticks(xf.zoom);
-    let c0 = xf.to_canvas(pos2(0.0, left.min.y)).y - origin.y;
-    let c1 = xf.to_canvas(pos2(0.0, left.max.y)).y - origin.y;
+    let c0 = xf.to_canvas(pos2(0.0, left.min.y)).y - origin_y;
+    let c1 = xf.to_canvas(pos2(0.0, left.max.y)).y - origin_y;
     let mut k = (c0 / major).floor() as i64;
+    let mut last_v_label_y = f32::NEG_INFINITY;
     while (k as f64) * major <= c1 {
         let y0 = k as f64 * major;
         for s in 0..sub {
             let y = y0 + major * s as f64 / sub as f64;
-            let sy = xf.to_screen(Point::new(0.0, origin.y + y)).y;
-            let len = if s == 0 {
-                RULER
-            } else if sub % 2 == 0 && s == sub / 2 {
-                7.0
-            } else {
-                4.0
-            };
-            painter.line_segment([pos2(left.max.x - len, sy), pos2(left.max.x, sy)], tick);
-            if s == 0 {
-                // Stacked digits like InDesign's vertical ruler.
+            let sy = xf.to_screen(Point::new(0.0, origin_y + y)).y;
+            if sy < left.min.y || sy > left.max.y {
+                continue;
+            }
+            let len = tick_len(s, sub);
+            left_painter.line_segment([pos2(left.max.x - len, sy), pos2(left.max.x, sy)], tick);
+            if s == 0 && sy >= left.min.y + 2.0 {
                 let label = fmt_tick(unit.from_pt(y));
-                for (j, ch) in label.chars().enumerate() {
-                    painter.text(pos2(left.min.x + 3.0, sy + 2.0 + j as f32 * 8.5), egui::Align2::LEFT_TOP, ch, font.clone(), t.ruler_text);
+                let galley = left_painter.layout_no_wrap(label, font.clone(), text_color);
+                let label_len = galley.size().x;
+                if sy - last_v_label_y >= label_len + 6.0 {
+                    let text_pos = pos2(left.min.x + 1.5, sy + 2.5 + label_len);
+                    let mut shape = egui::epaint::TextShape::new(text_pos, galley, text_color);
+                    shape.angle = -std::f32::consts::FRAC_PI_2;
+                    left_painter.add(shape);
+                    last_v_label_y = sy;
                 }
             }
         }
         k += 1;
     }
-    // Pointer position markers.
-    if let Some(p) = ui.ctx().pointer_hover_pos().filter(|p| rect.contains(*p) && !pointer_elsewhere(app, ui.ctx())) {
-        let m = Stroke::new(1.0, t.text_dim);
-        dashed(&painter, pos2(p.x, top.min.y), pos2(p.x, top.max.y), m, 1.5, 1.5);
-        dashed(&painter, pos2(left.min.x, p.y), pos2(left.max.x, p.y), m, 1.5, 1.5);
+}
+
+fn tick_len(s: u32, sub: u32) -> f32 {
+    if s == 0 {
+        RULER
+    } else if sub % 2 == 0 && s == sub / 2 {
+        7.0
+    } else {
+        4.0
     }
 }
 
@@ -206,8 +247,13 @@ fn ruler_units_menu(app: &mut DesignApp, ui: &mut egui::Ui, which: RulerMenu, cu
     }
     for u in ruler_units(cjk, cur) {
         let label = tr(u.label());
-        let text = if Some(u) == cur { format!("✓ {label}") } else { format!("   {label}") };
-        if ui.button(crate::rtl::widget(ui, text)).clicked() {
+        let selected = Some(u) == cur;
+        let resp = ui.add(egui::Button::new(crate::rtl::widget(ui, format!("    {label}"))).selected(selected));
+        if selected {
+            let check_rect = Rect::from_center_size(pos2(resp.rect.min.x + 10.0, resp.rect.center().y), vec2(12.0, 12.0));
+            crate::icons::paint_in(ui, ui.painter(), check_rect, "check", Tokens::get(ui.ctx()).accent);
+        }
+        if resp.clicked() {
             let p = match which {
                 RulerMenu::Horizontal => json!({"horizontalUnits": u}),
                 RulerMenu::Vertical => json!({"verticalUnits": u}),

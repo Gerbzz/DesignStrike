@@ -86,6 +86,43 @@ impl HiddenPanels {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub enum PreflightProfile {
+    #[default]
+    Basic,
+    PrintPress,
+    DigitalScreen,
+}
+
+impl PreflightProfile {
+    pub const ALL: [PreflightProfile; 3] = [PreflightProfile::Basic, PreflightProfile::PrintPress, PreflightProfile::DigitalScreen];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            PreflightProfile::Basic => "Basic (150 ppi)",
+            PreflightProfile::PrintPress => "Print Press (300 ppi)",
+            PreflightProfile::DigitalScreen => "Digital / Web (72 ppi)",
+        }
+    }
+
+    pub fn short_label(self) -> &'static str {
+        match self {
+            PreflightProfile::Basic => "[Basic]",
+            PreflightProfile::PrintPress => "Print Press",
+            PreflightProfile::DigitalScreen => "Digital / Web",
+        }
+    }
+
+    pub fn min_ppi(self) -> f64 {
+        match self {
+            PreflightProfile::Basic => 150.0,
+            PreflightProfile::PrintPress => 300.0,
+            PreflightProfile::DigitalScreen => 72.0,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum ScreenMode {
     #[default]
     Normal,
@@ -802,6 +839,12 @@ pub struct UiState {
     /// closed and reopened, starts again at Object.
     #[serde(skip)]
     pub(crate) effects_level_doc: Option<u64>,
+    /// Active live-preflight profile (controls minimum image resolution checks in the status bar and Preflight panel).
+    #[serde(default)]
+    pub preflight_profile: PreflightProfile,
+    /// Active preset category tab on the Start Screen.
+    #[serde(skip)]
+    pub start_preset_category: u8,
 }
 
 impl Default for UiState {
@@ -947,6 +990,8 @@ impl Default for UiState {
             effects_levels_anchor: None,
             effects_level_seen: (false, false),
             effects_level_doc: None,
+            preflight_profile: PreflightProfile::Basic,
+            start_preset_category: 0,
         }
     }
 }

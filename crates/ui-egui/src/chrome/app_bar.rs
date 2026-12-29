@@ -158,7 +158,6 @@ mod framework {
         DeleteWorkspace(String),
         Command(String, serde_json::Value),
         Home,
-        Share,
         ShowAllMenuItems,
     }
 
@@ -368,6 +367,43 @@ mod framework {
         }
     }
 
+    /// The Export & Package quick-action menu in the application bar (replaces the passive Share placeholder).
+    fn export_menu(app: &DesignApp, ui: &mut egui::Ui, asks: Asks<'_>) {
+        let lang = app.ui.language.clone();
+        let tr = |s: &str| crate::i18n::tr(&lang, s).to_string();
+        let label = tr("Export & Package");
+        let opener = IconButton::new(IconSpec::svg(crate::icons::id("share")))
+            .id_salt("app_bar_share")
+            .label(label.clone())
+            .tooltip(label.clone())
+            .show(ui);
+        let _ = Menu::new(label).id_salt("app_bar_export_menu").opened_by(&opener, Trigger::Click).show(ui, |ui, _| {
+            let items: &[Option<(&str, &str)>] = &[
+                Some(("app.exportPdf", "Export PDF…")),
+                Some(("app.exportInteractivePdf", "Export PDF (Interactive)…")),
+                Some(("app.exportIdml", "Export IDML…")),
+                Some(("app.exportPng", "Export Page as PNG…")),
+                Some(("app.exportEpub", "Export EPUB…")),
+                None,
+                Some(("app.packageDialog", "Package…")),
+                Some(("app.exportBatch", "Export Layouts and Versions…")),
+            ];
+            for entry in items {
+                let Some((id, caption)) = entry else {
+                    Divider::horizontal().show(ui);
+                    continue;
+                };
+                let mut row = MenuItem::new(tr(caption)).id_salt(("export_menu", *id)).enabled(menus::menu_enabled(app, id));
+                if let Some(sc) = menus::shortcut_label(app, id, &serde_json::Value::Null) {
+                    row = row.shortcut(sc);
+                }
+                if row.show(ui).ran {
+                    asks.borrow_mut().push(Ask::Command((*id).to_owned(), serde_json::Value::Null));
+                }
+            }
+        });
+    }
+
     /// The workspace menu: the workspaces, Reset, New Workspace and Delete Workspace.
     fn workspace_menu(app: &DesignApp, ui: &mut egui::Ui, asks: Asks<'_>) {
         let lang = app.ui.language.clone();
@@ -440,16 +476,7 @@ mod framework {
                     }
                 },
                 |ui, _| {
-                    let share = {
-                        IconButton::new(IconSpec::svg(crate::icons::id("share")))
-                            .id_salt("app_bar_share")
-                            .label(tr("Share"))
-                            .tooltip(tr("Share"))
-                            .show(ui)
-                    };
-                    if share.clicked() {
-                        asks.borrow_mut().push(Ask::Share);
-                    }
+                    export_menu(app_ref, ui, &asks);
                     workspace_menu(app_ref, ui, &asks);
                     search(app_ref, ui, &asks);
                 },
@@ -471,7 +498,6 @@ mod framework {
                 }
                 Ask::Command(id, params) => menus::activate(app, &id, &params),
                 Ask::Home => app.session_home(),
-                Ask::Share => app.status(crate::i18n::tr(&lang, "Export a PDF, IDML or package to share — no cloud account needed.")),
                 Ask::ShowAllMenuItems => app.ui.show_full_menus = true,
             }
         }

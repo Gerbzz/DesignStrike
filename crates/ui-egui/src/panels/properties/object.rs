@@ -768,7 +768,10 @@ pub(super) mod framework {
         // Fill.
         let b = block(ui, FIELD_H);
         swatch_chip(app, ui, sub(b, 4.0, 2.0, 17.0, 17.0), &doc, &i.fill, false, SwatchFor::Frames { text_frames });
-        Text::new(tr("Fill")).show_at(ui, sub(b, 34.0, 0.0, 56.0, FIELD_H));
+        let id = control_id(ui, "fill-link");
+        if link(ui, sub(b, 34.0, 0.0, 56.0, FIELD_H), id, &tr("Fill")) {
+            show_panel(app, "swatches");
+        }
         ui.add_space(4.0);
         // Stroke.
         let b = block(ui, FIELD_H);
@@ -830,11 +833,46 @@ pub(super) mod framework {
             let _ = app.run("object.opacity", json!({"opacity": v}));
         }
         ui.add_space(6.0);
-        // Effects. Frame Fitting Options sit in the Frame Fitting section's `•••`.
+        effects_menu_button(app, ui, i, &lang);
+    }
+
+    /// Effects dropdown covering all 10 object effects (`effects_dialog::PAGES`) plus the Effects panel.
+    fn effects_menu_button(app: &mut DesignApp, ui: &mut Ui, i: &SelInfo, lang: &str) {
+        let tr = |s: &'static str| crate::i18n::tr(lang, s).to_owned();
         let b = block(ui, FIELD_H);
         let id = control_id(ui, "effects");
-        if icon_button(ui, sub(b, 0.0, 0.0, 23.0, 21.0), id, "fx", &tr("Effects: Drop Shadow"), i.shadow) {
-            let _ = app.run("object.dropShadow", json!({"on": !i.shadow}));
+        let active_effects: Vec<String> = crate::effects_dialog::levels_info(app)
+            .and_then(|info| info.values(designcraft_doc::Level::Object).and_then(|v| v.effects.clone()))
+            .unwrap_or_default();
+        let has_fx = i.shadow || !active_effects.is_empty();
+        let fx_label = tr("Effects");
+        let fx_opener = craft_ui_widgets::buttons::IconButton::new(IconSpec::svg(crate::icons::id("fx")))
+            .id(id)
+            .label(fx_label.clone())
+            .tooltip(fx_label.clone())
+            .selected(has_fx)
+            .popup(PopupKind::Menu)
+            .glyphs(GlyphRole::Tool)
+            .show_at(ui, crate::icons::small_button_at(ui, sub(b, 0.0, 0.0, 23.0, FIELD_H)));
+        let page_labels: Vec<String> = crate::effects_dialog::PAGES.iter().map(|&(_, page_label)| format!("{}…", tr(page_label))).collect();
+        let panel_label = tr("Effects Panel…");
+        let page_rows: Vec<crate::framework_transform::MenuRow<'_, Option<&'static str>>> = crate::effects_dialog::PAGES
+            .iter()
+            .zip(page_labels.iter())
+            .map(|(&(page_key, _), label)| {
+                let checked = (page_key != "transparency").then(|| active_effects.iter().any(|k| k == page_key));
+                crate::framework_transform::MenuRow { key: Some(page_key), label, checked, enabled: true, shortcut: None }
+            })
+            .collect();
+        let panel_rows =
+            vec![crate::framework_transform::MenuRow { key: None, label: &panel_label, checked: None, enabled: true, shortcut: None }];
+        if let Some(choice) = crate::framework_transform::menu(ui, id.with("menu"), &fx_label, &fx_opener, &[page_rows, panel_rows]) {
+            match choice {
+                Some(page) => {
+                    let _ = crate::effects_dialog::open(app, page);
+                }
+                None => show_panel(app, "effects"),
+            }
         }
     }
 

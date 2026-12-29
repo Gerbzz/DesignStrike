@@ -10,19 +10,14 @@ use egui::{Color32, Rect, Response, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
 use crate::theme::Tokens;
 
-/// The numeric field being typed in is light with dark text in every theme, as in InDesign.
-const FOCUSED_FIELD_BG: Color32 = Color32::WHITE;
-const FOCUSED_FIELD_TEXT: Color32 = Color32::from_gray(20);
-const FOCUSED_FIELD_BORDER: Color32 = Color32::from_rgb(0x45, 0xa0, 0xf5);
-
 /// Field height including the 1 pt border.
-pub const FIELD_H: f32 = 21.0;
+pub const FIELD_H: f32 = 22.0;
 /// Width of the spinner (⌃⌄) and preset (⌄) segments.
 pub const SEG_W: f32 = 18.0;
 /// Outline button height.
-pub const BUTTON_H: f32 = 20.0;
-/// UI label size (InDesign: about 10.5–11 pt).
-pub const LABEL_SIZE: f32 = 11.0;
+pub const BUTTON_H: f32 = 22.0;
+/// UI label size (legible desktop editorial inspector scale).
+pub const LABEL_SIZE: f32 = 11.5;
 
 fn label_font() -> egui::FontId {
     egui::FontId::proportional(LABEL_SIZE)
@@ -248,7 +243,12 @@ impl<'a> NumField<'a> {
         let mut text_rect = rect;
         let focused_id = key.with("te");
         let focused = ui.memory(|m| m.has_focus(focused_id));
-        let (bg, fg, border) = if focused { (FOCUSED_FIELD_BG, FOCUSED_FIELD_TEXT, FOCUSED_FIELD_BORDER) } else { (t.input, t.text, t.field_border) };
+        let (bg, fg, border) = if focused {
+            let focus_bg = if t.dark { t.panel_darker } else { Color32::WHITE };
+            (focus_bg, t.text_strong, t.accent)
+        } else {
+            (t.input, t.text, t.field_border)
+        };
         let fg = if enabled { fg } else { t.text_disabled };
         // Spinner segment.
         if self.spinner {
@@ -460,24 +460,23 @@ pub fn caption_w(ui: &mut Ui, s: &str, w: f32) {
 }
 
 /// The selection-type line at the top of the Properties panel ("No Selection", "Rectangle", …):
-/// a 33 pt band followed by a section rule.
+/// a 34 pt band followed by a section rule.
 pub fn selection_band(ui: &mut Ui, title: &str) {
     let t = Tokens::get(ui.ctx());
-    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 33.0), Sense::hover());
-    crate::rtl::paint(ui.painter(), pos2(r.min.x, r.center().y + 1.0), egui::Align2::LEFT_CENTER, title, crate::theme::semibold(11.5), t.text_strong);
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::hover());
+    crate::rtl::paint(ui.painter(), pos2(r.min.x, r.center().y + 1.0), egui::Align2::LEFT_CENTER, title, crate::theme::semibold(12.5), t.text_strong);
     rule(ui);
 }
 
-/// Panel section header (InDesign 2026: regular-weight white title, no disclosure chevron; a
-/// 1.5 pt rule separates sections). Returns whether to show the section body (always true).
+/// Panel section header: crisp semibold title followed by clean body spacing.
 pub fn section(ui: &mut Ui, title: &str, _default_open: bool) -> bool {
     let t = Tokens::get(ui.ctx());
-    ui.add_space(7.0);
-    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 16.0), Sense::hover());
-    crate::rtl::paint(ui.painter(), r.left_center(), egui::Align2::LEFT_CENTER, title, egui::FontId::proportional(11.5), t.text_strong);
+    ui.add_space(8.0);
+    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 17.0), Sense::hover());
+    crate::rtl::paint(ui.painter(), r.left_center(), egui::Align2::LEFT_CENTER, title, crate::theme::semibold(12.0), t.text_strong);
     // Screen readers hear the section's title.
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, title));
-    ui.add_space(3.0);
+    ui.add_space(4.0);
     true
 }
 

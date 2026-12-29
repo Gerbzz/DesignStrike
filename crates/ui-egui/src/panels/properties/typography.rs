@@ -80,8 +80,6 @@ enum ParagraphAction {
     Command(&'static str),
     /// Nothing: the row stands for what the paragraph already has (the current direction).
     Nothing,
-    /// A row the app does not do yet.
-    Unsupported,
 }
 
 /// A Paragraph panel menu row: its label, check, whether it can run, its shortcut text and what it does.
@@ -134,7 +132,9 @@ fn paragraph_menu_rows(app: &DesignApp, p: &Value) -> Vec<Vec<ParagraphRow>> {
     })
     .collect();
     // Restart Numbering at 1, or Continue Numbering from the paragraph before, for a numbered list.
-    let numbered = p["listType"].as_str() == Some("numbers");
+    let list_type = p["listType"].as_str().unwrap_or("none");
+    let numbered = list_type == "numbers";
+    let has_list = matches!(list_type, "bullets" | "numbers");
     let restarts = p["startAt"].is_u64();
     let restart = match (numbered, restarts) {
         (false, _) => "Restart/Continue Numbering",
@@ -144,7 +144,7 @@ fn paragraph_menu_rows(app: &DesignApp, p: &Value) -> Vec<Vec<ParagraphRow>> {
     let lists = vec![
         row("Bullets and Numbering…", None, true, ParagraphAction::Command("app.bulletsNumberingDialog")),
         row(restart, None, numbered, ParagraphAction::Attrs(json!({"startAt": if restarts { Value::Null } else { json!(1) }}))),
-        row("Convert Bullets and Numbering to Text", None, false, ParagraphAction::Unsupported),
+        row("Convert Bullets and Numbering to Text", None, has_list, ParagraphAction::Command("list.convertToText")),
         row("Define Lists…", None, true, ParagraphAction::Command("list.define")),
     ];
     // Paragraph Direction (World-Ready): switching also mirrors each selected paragraph's alignment.
@@ -172,7 +172,6 @@ fn run_paragraph_action(app: &mut DesignApp, action: ParagraphAction) -> Result<
             Ok(Value::Null)
         }
         ParagraphAction::Nothing => Ok(Value::Null),
-        ParagraphAction::Unsupported => Err("not supported yet".into()),
     }
 }
 
@@ -280,9 +279,6 @@ pub fn run_menu_row(app: &mut DesignApp, params: &Value) -> Result<Value, String
     let Some(row) = groups.into_iter().flatten().find(|r| r.label == label) else {
         return Err(format!("the Paragraph panel menu has no row {label:?} now"));
     };
-    if row.action == ParagraphAction::Unsupported {
-        return Err(format!("{label} is not supported yet"));
-    }
     if !row.enabled {
         return Err(format!("{label} is not available for the selection"));
     }

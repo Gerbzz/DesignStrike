@@ -105,6 +105,7 @@ mod framework {
         Page(usize),
         PageBox(usize),
         Preflight,
+        PreflightProfile(crate::PreflightProfile),
     }
 
     pub(super) fn status_bar(app: &mut DesignApp, ui: &mut egui::Ui) {
@@ -195,8 +196,34 @@ mod framework {
                     asks.push(Ask::Page(pages.saturating_sub(1)));
                 }
                 Divider::vertical().show(ui);
-                Text::new(tr("[Basic] (working) ▾")).role(TypeRole::Caption).show(ui);
-                // Preflight: overset text is an error.
+                let active_profile = app.ui.preflight_profile;
+                let profile_label = tr("Preflight Profile");
+                let profile_btn = Button::new(profile_label.clone())
+                    .painted(format!("{} ▾", tr(active_profile.short_label())))
+                    .id_salt("status_preflight_profile")
+                    .variant(Variant::GHOST)
+                    .tooltip(format!("{}: {}", profile_label, tr(active_profile.label())))
+                    .show(ui);
+                let _ = Menu::new(profile_label)
+                    .id_salt("status_preflight_profile_menu")
+                    .opened_by(&profile_btn.response, Trigger::Click)
+                    .show(ui, |ui, _| {
+                        for profile in crate::PreflightProfile::ALL {
+                            if MenuItem::new(tr(profile.label()))
+                                .id_salt(("preflight_profile", profile.short_label()))
+                                .check(profile == active_profile)
+                                .show(ui)
+                                .ran
+                            {
+                                asks.push(Ask::PreflightProfile(profile));
+                            }
+                        }
+                        Divider::horizontal().show(ui);
+                        if MenuItem::new(tr("Preflight Panel…")).id_salt("preflight_profile_open_panel").show(ui).ran {
+                            asks.push(Ask::Preflight);
+                        }
+                    });
+                // Preflight: overset text and low-resolution images are checked against the active profile.
                 Picture::painter("", ThumbAspect::SQUARE, move |cx, rect| {
                     cx.painter.circle_filled(rect.center(), 4.0, dot);
                 })
@@ -234,6 +261,10 @@ mod framework {
                     // opened it; the second would close it, but the click that shows the panel is the one the menu keeps).
                     craft_ui_widgets::runtime::overlay::close_popups(ui.ctx());
                     super::show_preflight(app);
+                }
+                Ask::PreflightProfile(profile) => {
+                    app.ui.preflight_profile = profile;
+                    app.status(format!("{}: {}", tr("Preflight Profile"), tr(profile.label())));
                 }
             }
         }

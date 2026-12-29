@@ -26,8 +26,13 @@ fn main() {
     app.integrated_titlebar = cfg!(target_os = "macos");
     app.custom_titlebar = cfg!(target_os = "windows");
     let lines: Vec<serde_json::Value> =
-        script.lines().filter(|l| !l.trim().is_empty()).map(|l| serde_json::from_str(l).expect("json line")).collect();
-    if lines.first().is_none_or(|l| l.get("empty").is_none()) {
+        script.trim_start_matches('\u{feff}').lines().filter(|l| !l.trim().is_empty()).map(|l| serde_json::from_str(l).expect("json line")).collect();
+    let cfg = lines.first();
+    let empty = cfg.is_some_and(|l| l.get("empty").and_then(|v| v.as_bool()).unwrap_or(false));
+    let width = cfg.and_then(|l| l.get("width").and_then(|v| v.as_f64())).unwrap_or(1440.0) as f32;
+    let height = cfg.and_then(|l| l.get("height").and_then(|v| v.as_f64())).unwrap_or(900.0) as f32;
+    let scale = cfg.and_then(|l| l.get("scale").and_then(|v| v.as_f64())).unwrap_or(2.0) as f32;
+    if !empty {
         let _ = app.run("file.newSample", serde_json::json!({}));
     }
     // The craft UI framework's runtime goes on the context before its first pass, as the desktop shell does.
@@ -35,9 +40,9 @@ fn main() {
     app.install_framework(&ctx);
     let mut harness = egui_kittest::Harness::builder()
         .with_context(ctx)
-        .with_size(egui::vec2(1440.0, 900.0))
+        .with_size(egui::vec2(width, height))
         .with_step_dt(1.0 / 60.0)
-        .with_pixels_per_point(2.0)
+        .with_pixels_per_point(scale)
         .with_max_steps(1_000_000)
         .wgpu()
         .build_ui_state(

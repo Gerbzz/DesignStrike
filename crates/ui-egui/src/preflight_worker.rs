@@ -54,6 +54,7 @@ const FORGET_AFTER: Duration = Duration::from_secs(60);
 struct Checked {
     uid: u64,
     revision: u64,
+    min_ppi_bits: u64,
     doc: Weak<Document>,
     cache: Weak<Cache>,
     path: Option<String>,
@@ -65,6 +66,7 @@ impl Checked {
         let of = Checked {
             uid: st.uid,
             revision: st.revision,
+            min_ppi_bits: app.ui.preflight_profile.min_ppi().to_bits(),
             doc: Arc::downgrade(&st.doc),
             cache: Arc::downgrade(&app.session.cache),
             path: st.path.clone(),
@@ -72,9 +74,15 @@ impl Checked {
         Some((of, Arc::clone(&st.doc)))
     }
 
+    fn min_ppi(&self) -> f64 {
+        let v = f64::from_bits(self.min_ppi_bits);
+        if v.is_finite() && v > 0.0 { v } else { MIN_PPI }
+    }
+
     fn same(&self, other: &Checked) -> bool {
         self.uid == other.uid
             && self.revision == other.revision
+            && self.min_ppi_bits == other.min_ppi_bits
             && self.path == other.path
             && Weak::ptr_eq(&self.cache, &other.cache)
             && self.doc.upgrade().zip(other.doc.upgrade()).is_some_and(|(a, b)| Arc::ptr_eq(&a, &b))
@@ -178,7 +186,8 @@ fn issues_at(app: &mut DesignApp, ctx: &egui::Context, now: f64) -> Option<Arc<V
         return state.found.iter().find(|f| f.of.uid == of.uid).map(|f| Arc::clone(&f.issues));
     }
     let _ = (ctx, now);
-    let issues = Arc::new(check_document(&doc, &cache, of.path.as_deref().map(std::path::Path::new), MIN_PPI, &mut LinkListChecks::default()));
+    let min_ppi = of.min_ppi();
+    let issues = Arc::new(check_document(&doc, &cache, of.path.as_deref().map(std::path::Path::new), min_ppi, &mut LinkListChecks::default()));
     #[cfg(test)]
     {
         state.inline_checks += 1;
@@ -400,7 +409,8 @@ fn spawn(ctx: egui::Context, live: &Arc<std::sync::atomic::AtomicUsize>) -> Opti
 #[cfg(not(target_arch = "wasm32"))]
 fn check(own: &mut Option<(u64, Cache)>, links: &mut LinkListChecks, job: Job) -> Found {
     let started = Instant::now();
-    let issues = check_document(&job.doc, reader(own, &job), job.of.path.as_deref().map(std::path::Path::new), MIN_PPI, links);
+    let min_ppi = job.of.min_ppi();
+    let issues = check_document(&job.doc, reader(own, &job), job.of.path.as_deref().map(std::path::Path::new), min_ppi, links);
     // The checked state isn't kept alive by its check once the result is sent.
     drop(job.doc);
     Found { of: job.of, issues: Arc::new(issues), took: started.elapsed(), asked_at: 0.0 }
