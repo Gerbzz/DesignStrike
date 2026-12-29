@@ -11,6 +11,7 @@ use crate::DesignApp;
 use crate::app::file_dialogs::{Bound, with_path};
 use designcraft_engine::cmd::prefs::DOCUMENT_DEFAULT_KEYS;
 
+mod appearance_group;
 mod cell_options_form;
 pub(crate) mod char_sections;
 mod color_forms;

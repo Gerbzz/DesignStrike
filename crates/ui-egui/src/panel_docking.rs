@@ -121,7 +121,7 @@ const DOCK_TABS_REACH: f32 = 10_000.0;
 const DOCK_TABS_COMPACT: f32 = 200.0;
 /// The height of Layers below Properties · Pages · Links: about a third of a laptop window's column. The dock sizes
 /// groups in points, not in shares of the column.
-const LAYERS_HEIGHT: f32 = 280.0;
+const LAYERS_HEIGHT: f32 = 206.0;
 
 fn registered(id: &str) -> bool {
     id == CANVAS || normalize(id) == Some(id)
@@ -611,7 +611,7 @@ fn shared_command(app: &mut DesignApp, id: &str, params: &Value) -> Result<Value
         DockCommand::NewWorkspace { name } => return app.run("window.newWorkspace", json!({"name": name})),
         DockCommand::DeleteWorkspace { name } => return app.run("window.deleteWorkspace", json!({"name": name})),
         DockCommand::ResetWorkspace {} => return app.run("window.resetWorkspace", json!({})),
-        DockCommand::Lock { .. } => return Err("Lock Workspace is not available in DesignCraft".into()),
+        DockCommand::Lock { .. } => return Err("Lock Workspace is not available in DesignStrike".into()),
         DockCommand::Window { .. } => {
             return Err(
                 "Move Panel to New Window is not available: a floating panel has its own window on the desktop and stays in the page on the web"

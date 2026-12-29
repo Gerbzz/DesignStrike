@@ -944,12 +944,11 @@ fn quick_apply(ui: &mut Ui, d: &mut Dialog, lang: &str) {
 /// suite's library at once.
 fn appearance(app: &mut DesignApp, ui: &mut Ui, d: &mut Dialog, lang: &str) {
     use craft_theme::variant::Tone;
-    use craft_ui::patterns::preferences::appearance::AppearanceGroup;
     use craft_ui_widgets::notices::{Notice, NoticeAction, NoticeLayout};
     let tr = |s: &str| crate::i18n::tr(lang, s).to_owned();
 
     let view = app.appearance.view(&app.ui.theme);
-    let out = AppearanceGroup::new(&view, Bind::bound(app.appearance.draft_mut())).show(ui);
+    let out = super::appearance_group::show(ui, &view, app.appearance.draft_mut(), lang);
     if out.changed {
         app.appearance.draft_changed();
         d.fields.remove("status");

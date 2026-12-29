@@ -158,7 +158,7 @@ impl Agents {
     /// `synthetic` input from the `--control` channel.
     fn persons_own(synthetic: bool) -> Result<(), String> {
         if synthetic || designcraft_engine::file_access::current().is_some() {
-            return Err("only the person can choose whether agents may use DesignCraft, in Preferences › AI Agents".into());
+            return Err("only the person can choose whether agents may use DesignStrike, in Preferences › AI Agents".into());
         }
         Ok(())
     }

@@ -103,11 +103,8 @@ mod framework {
                 | "Japanese Double Postcard (148 × 200 mm)"
         );
         match cat {
-            // Standard Print: US Letter/Legal/Tabloid + everyday ISO (A4–A6, B5) + standard Cards.
-            0 => matches!(
-                p.name,
-                "Letter" | "Legal" | "Tabloid" | "Letter - Half" | "A3" | "A4" | "A5" | "A6" | "B5" | "Business Card" | "Postcard"
-            ),
+            // Standard: 7 core presets on one balanced row (US Print + A4 + Business Card & Postcard).
+            0 => matches!(p.name, "Letter" | "Legal" | "Tabloid" | "Letter - Half" | "A4" | "Business Card" | "Postcard"),
             1 => is_iso,
             2 => is_japanese,
             3 => is_card,
@@ -413,7 +410,10 @@ mod framework {
                         Text::new(tr("DesignStrike · Published by PWDS")).role(TypeRole::BodyStrong).show(ui);
                         Row::new().id_salt("start_links").wrap(true).show(ui, |ui, _| {
                             Text::new(tr("Open-source page layout, built from DesignCraft.")).shade(Shade::Muted).show(ui);
-                            for (text, id) in [("Source", "help.github"), ("Issues", "help.issues"), ("PWDS Strike Suite", "help.website")] {
+                            for (idx, (text, id)) in [("Source", "help.github"), ("Issues", "help.issues"), ("PWDS Strike Suite", "help.website")].into_iter().enumerate() {
+                                if idx > 0 {
+                                    Text::new("·").shade(Shade::Faint).show(ui);
+                                }
                                 let url = designcraft_engine::links::get(&id[5..]).unwrap_or_default();
                                 if Link::new(text).url(url.to_string()).id_salt(id).show(ui).clicked() {
                                     asks.push(Ask::Run(id, json!({})));
@@ -522,13 +522,13 @@ mod tests {
                 assert!(focused(&h, "Letter"), "Tab reaches the first preset tile (Letter)");
                 key(&mut h, Key::End);
                 assert!(focused(&h, "Postcard"), "End focuses the last preset in Standard");
-                for label in ["Business Card", "B5", "A6"] {
+                for label in ["Business Card", "A4", "Letter - Half"] {
                     key(&mut h, Key::ArrowLeft);
                     assert!(focused(&h, label), "Left focuses the adjacent preset, {label}");
                 }
                 key(&mut h, activate);
                 let doc = &h.state().session.active().expect("Enter opens a preset document").doc;
-                let p = designcraft_doc::build::PRESETS.iter().find(|p| p.name == "A6").unwrap();
+                let p = designcraft_doc::build::PRESETS.iter().find(|p| p.name == "Letter - Half").unwrap();
                 assert!((doc.settings.page_width - p.width).abs() < 0.01, "Enter opens the named preset");
             }
         }

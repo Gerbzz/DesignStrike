@@ -412,7 +412,9 @@ impl DesignApp {
             if self.ui.control_bar && !start_visible && self.session.active().is_some() && self.ui.hidden_panels == 0 {
                 chrome::control_bar(self, ui);
             }
-            chrome::status_bar(self, ui);
+            if !start_visible || !self.ui.status.is_empty() {
+                chrome::status_bar(self, ui);
+            }
             if dbg {
                 eprintln!("after status {:?}", ui.available_rect_before_wrap());
             }

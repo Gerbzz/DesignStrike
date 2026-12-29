@@ -320,8 +320,8 @@ enum StatusTone {
 /// The words (to translate) and tone of the link status `status`.
 fn status_look(status: &str) -> (&'static str, StatusTone) {
     match status {
-        "missing" => ("\u{26A0} Missing", StatusTone::Bad),
-        "modified" => ("\u{25B2} Modified", StatusTone::Warn),
+        "missing" => ("Missing", StatusTone::Bad),
+        "modified" => ("Modified", StatusTone::Warn),
         "embedded" => ("Embedded", StatusTone::Dim),
         "checking" => ("Checking\u{2026}", StatusTone::Dim),
         "tooLarge" => ("Too large to check", StatusTone::Warn),
@@ -522,8 +522,9 @@ fn preflight_issue_button(app: &DesignApp, ui: &mut egui::Ui, issue: &designcraf
     let target_exists = app.session.active().is_some_and(|st| {
         issue.item.is_none_or(|id| st.doc.item(designcraft_doc::ItemId(id)).is_some()) && issue.page.is_none_or(|p| p < st.doc.page_count())
     });
-    let sign = if issue.severity == "error" { "⛔" } else { "⚠" };
-    let text = format!("{sign}  {}", issue.message);
+    let is_error = issue.severity == "error";
+    let severity_word = if is_error { "Error" } else { "Warning" };
+    let text = format!("{severity_word}: {}", issue.message);
     // Page and item context distinguish identical messages and expose the complete action name.
     let name = match (page, issue.item) {
         (Some(page), Some(item)) => format!("{text} · page {page} · item {item}"),
@@ -532,21 +533,21 @@ fn preflight_issue_button(app: &DesignApp, ui: &mut egui::Ui, issue: &designcraf
         (None, None) => text,
     };
     use craft_behavior::Proposal;
-    use craft_theme::ControlSize;
+    use craft_theme::{ControlSize, variant::Tone};
     use craft_ui_widgets::contract::{Props as _, Show as _};
-    use craft_ui_widgets::display::{Elide, Shade, Text};
+    use craft_ui_widgets::display::{Elide, Icon, Shade, Text};
+    use craft_ui_widgets::primitives::IconSpec;
     use craft_ui_widgets::style::{TypeRole, Variant};
-    // The row reads as the native one did: the sign at the panel's edge, the whole message wrapped beside it, and the
+    // The row shows a crisp SVG severity icon at the panel's edge, the whole message wrapped beside it, and the
     // page on a line of its own under the message. The button covers the row and keeps the complete name as its
-    // accessible name; its face paints nothing, for the sign and message laid over it (they take no input).
+    // accessible name; its face paints nothing, for the icon and message laid over it (they take no input).
     const PAD_Y: f32 = 2.0;
+    const ICON_SIDE: f32 = 14.0;
     let width = ui.available_width();
-    let mut mark = Text::new(sign).role(TypeRole::Label).enabled(target_exists);
-    let mark_size = mark.measure_in(ui, Proposal::Ideal);
-    let indent = mark_size.x + 4.0;
+    let indent = ICON_SIDE + 5.0;
     let room = (width - indent).max(40.0);
     let mut message = Text::new(issue.message.clone()).role(TypeRole::Label).enabled(target_exists);
-    let height = message.measure_in(ui, Proposal::Width(room)).y.max(mark_size.y);
+    let height = message.measure_in(ui, Proposal::Width(room)).y.max(ICON_SIDE);
     let row = block(ui, height + 2.0 * PAD_Y);
     let clicked = craft_ui_widgets::buttons::Button::new(name)
         .painted("")
@@ -556,7 +557,12 @@ fn preflight_issue_button(app: &DesignApp, ui: &mut egui::Ui, issue: &designcraf
         .variant(Variant::GHOST)
         .show_at(ui, row)
         .clicked();
-    mark.show_at(ui, sub(row, 0.0, PAD_Y, mark_size.x, mark_size.y));
+    let icon_id = crate::icons::id(if is_error { "error" } else { "warning" });
+    let icon_tone = if is_error { Tone::Bad } else { Tone::Warn };
+    Icon::new(IconSpec::svg(icon_id))
+        .tone(icon_tone)
+        .enabled(target_exists)
+        .show_at(ui, sub(row, 0.0, PAD_Y + ((height - ICON_SIDE) / 2.0).max(0.0), ICON_SIDE, ICON_SIDE));
     message.show_at(ui, sub(row, indent, PAD_Y, room, height));
     if let Some(page) = page {
         let mut line = Text::new(format!("page {page}")).role(TypeRole::Caption).shade(Shade::Muted).elide(Elide::End);
@@ -702,7 +708,8 @@ mod framework {
                         .replace("{parent}", &l["parent"].to_string());
                     Text::new(label).show(ui);
                     if l["outOfDate"].as_bool().unwrap_or(false) {
-                        Badge::new(tr("⚠ out of date")).variant(Variant::look(Emphasis::Soft, Tone::Warn)).show(ui);
+                        Icon::new(IconSpec::svg(crate::icons::id("warning"))).tone(Tone::Warn).show(ui);
+                        Badge::new(tr("Out of date")).variant(Variant::look(Emphasis::Soft, Tone::Warn)).show(ui);
                         if link_button(app, ui, ("linked_story", l["story"].as_u64().unwrap_or(0), "update"), "Update", None, true).clicked {
                             let _ = app.run("story.updateLink", json!({"story": l["story"]}));
                         }
@@ -766,7 +773,12 @@ mod framework {
         // The headers are buttons, wide enough for their words, the face's padding and a direction arrow.
         let header_w =
             |words: &str| Button::new(format!("{words} \u{25BC}")).variant(Variant::GHOST).size(ControlSize::Sm).measure_in(ui, Proposal::Ideal).x;
-        let status_w = chips.iter().map(|chip| storage_w + chip.x).fold(header_w(&tr("Status")), f32::max);
+        let status_icon_w = |look: StatusTone| if matches!(look, StatusTone::Bad | StatusTone::Warn) { 16.0 } else { 0.0 };
+        let status_w = chips
+            .iter()
+            .zip(looks.iter())
+            .map(|(chip, (_, look))| storage_w + status_icon_w(*look) + chip.x)
+            .fold(header_w(&tr("Status")), f32::max);
         let info_w = uses.iter().map(|(info, _)| caption_width(ui, info)).fold(header_w(&tr("Page · PPI")), f32::max);
         let name_width = (width - status_w - info_w - 2.0 * COLUMN_GAP).max(NAME_MIN);
         let status_x = name_width + COLUMN_GAP;
@@ -855,6 +867,11 @@ mod framework {
                 let tip = tr(if linked { "Linked: the file stays outside the document" } else { "Embedded: the document holds the file" });
                 Icon::new(IconSpec::glyph(&glyph)).label(tip).show_at(ui, sub(b, sx, 3.0, 14.0, 14.0));
                 sx += STORAGE_W;
+            }
+            if matches!(look, StatusTone::Bad | StatusTone::Warn) {
+                let icon_name = if *look == StatusTone::Bad { "error" } else { "warning" };
+                Icon::new(IconSpec::svg(crate::icons::id(icon_name))).tone(tone(*look)).show_at(ui, sub(b, sx, 3.0, 13.0, 13.0));
+                sx += 16.0;
             }
             let mut badge = status_badge(words, *look);
             // Why a link isn't followed (a path on another computer, a device).
@@ -1036,7 +1053,7 @@ mod ui223_links_tests {
             "Unembed…",
             "Relink to Folder…",
             "Embedded",
-            "⚠ Missing",
+            "Missing",
             "OK",
             "unused",
             "No placed graphics.",
@@ -1565,7 +1582,7 @@ mod ui_preflight_navigation_tests {
     }
 
     fn name(app: &DesignApp, issue: &Issue) -> String {
-        let text = format!("{}  {}", if issue.severity == "error" { "⛔" } else { "⚠" }, issue.message);
+        let text = format!("{}: {}", if issue.severity == "error" { "Error" } else { "Warning" }, issue.message);
         match (issue.page.map(|p| app.session.page_label(p)), issue.item) {
             (Some(page), Some(item)) => format!("{text} · page {page} · item {item}"),
             (Some(page), None) => format!("{text} · page {page}"),

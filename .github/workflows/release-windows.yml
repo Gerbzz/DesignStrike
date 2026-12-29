@@ -144,6 +144,8 @@ jobs:
           }
           cargo test --locked -p designcraft-engine --lib -- cmd::lists links::tests::project_links_are_owned_by_the_fork
           if ($LASTEXITCODE -ne 0) { throw "Engine smoke tests failed with exit code $LASTEXITCODE" }
+          cargo test --locked -p designcraft-ui-egui --lib -- appearance::tests chrome::tests chrome::start_screen::tests menus::tests::start_screen menus::tests::help_links dialogs::successor_dialog_tests panels::properties::typography panels::properties::links panels::interactive::ui223_tags_xml_workflow_tests panels::layers object_style_dialog
+          if ($LASTEXITCODE -ne 0) { throw "UI regression tests failed with exit code $LASTEXITCODE" }
           cargo test --locked -p designcraft-ui-egui --test e2e_impeccable_smoke
           if ($LASTEXITCODE -ne 0) { throw "UI E2E smoke tests failed with exit code $LASTEXITCODE" }
 

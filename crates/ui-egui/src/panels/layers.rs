@@ -168,6 +168,7 @@ mod framework {
         Pointer as _, Props as _, ReorderRule, Role, Show as _, ShowCollection as _, ShowContainer as _, Sizing, ToggleColumn,
     };
     use craft_ui_widgets::display::{Divider, Shade, Text};
+    use craft_ui_widgets::layout_components::Stack;
     use craft_ui_widgets::list::{List, ListRow, RowEvent, RowInk, ToggleCell};
     use craft_ui_widgets::menu::{Menu, MenuItem};
     use craft_ui_widgets::primitives::{ContentPainterCx, IconSpec, PaintShape, StrokeWidth};
@@ -972,8 +973,6 @@ mod framework {
         events: Vec<Event>,
         keyboard_reorder: Option<usize>,
         response: Response,
-        /// The rect of the row a reveal asked for, to bring into view in the page's own scroll.
-        revealed: Option<Rect>,
         squares: Vec<LayerKey>,
     }
 
@@ -1011,8 +1010,7 @@ mod framework {
         let mut widget = list_select::multi(List::<LayerKey>::new(crate::i18n::tr(&panel.language, "Layers").to_owned()), shows.names)
             .id(shows.id)
             .tree(true)
-            .natural_height(true)
-            .sizing(Sizing::FillWidth)
+            .sizing(Sizing::Fill)
             .header(false)
             .columns(columns())
             .rename(true)
@@ -1056,12 +1054,11 @@ mod framework {
             let facts = Facts { active: is_active, square_on, highlight: is_active && objects_selected };
             row_of(line, facts, &words, &squares).cells(icx.cells()).state(icx.row.clone())
         });
-        let revealed = reveal.and_then(|key| out.shown.iter().find(|row| row.key == key).map(|row| row.rect));
         // At this framework pin a stacking key emits exactly one Reorder after acceptance, after any pointer drop.
         // Both sources use the same event, so only the last Reorder can be the accepted stacking key.
         let keyboard_reorder =
             if accepted_keyboard_reorder.get() { out.events.iter().rposition(|event| matches!(event, CollectionEvent::Reorder(_))) } else { None };
-        Listed { events: out.events, keyboard_reorder, response: out.response, revealed, squares: squares.into_inner() }
+        Listed { events: out.events, keyboard_reorder, response: out.response, squares: squares.into_inner() }
     }
 
     // ---------------------------------------------------------------------------------------------------------------
@@ -1207,53 +1204,58 @@ mod framework {
         let reveal = reveal.then(|| reveal_key(&panel, &lines)).flatten();
         let list_id = egui::Id::unique(("layers_list", panel.identity));
         let mut names = NameSelect::load(ui.ctx(), list_id, &panel.language);
-        let held = names.before(ui, memory.list_rect.unwrap_or(Rect::NOTHING), list_id);
-        let mut listed = list(ui, &panel, &lines, &mut selection, Shows { id: list_id, names: &names, reveal });
-        names.after(ui, held, before.clone(), &mut selection, &mut listed.events);
-        if held {
-            listed.squares.clear();
-        }
-        memory.list_rect = Some(listed.response.rect);
-        if let Some(rect) = listed.revealed {
-            ui.scroll_to_rect(rect, Some(egui::Align::Center));
-        }
-        let mods = craft_ui_widgets::runtime::pointer::mods(ui.ctx());
-        let mut commands: Vec<Command> = listed.squares.iter().map(|key| square_command(&panel, *key, mods.shift || mods.cmd)).collect();
-        let picks = Picks { before: &before, after: &selection };
-        let reported = apply(ui.ctx(), &panel, &lines, &mut memory, picks, listed.events, listed.keyboard_reorder);
-        commands.extend(reported.commands);
-        let picked = app.ui.lists.layers.of(panel.identity);
-        if let Some(kept) = reported.picked {
-            if kept.items.iter().all(is_layer) && !kept.items.is_empty() {
-                let id = |key: &LayerKey| match key {
-                    LayerKey::Layer(id) => Some(*id),
-                    LayerKey::Object(_) => None,
-                };
-                *picked.bound() =
-                    Selection::new(kept.items.iter().filter_map(id).collect(), kept.lead.as_ref().and_then(id), kept.anchor.as_ref().and_then(id));
-                // The pick's own `layer.activate` makes its lead the active layer.
-                let active = picked.lead().copied();
-                app.ui.lists.layer_picks.insert(panel.identity, crate::list_select::LayerPick { over, active });
-            } else {
-                picked.clear();
+        let mut commands: Vec<Command> = Vec::new();
+        let mut reported_status: Option<&'static str> = None;
+        Stack::new().id_salt(("layers_panel_root", panel.identity)).fill().show(ui, |ui, _| {
+            let held = names.before(ui, memory.list_rect.unwrap_or(Rect::NOTHING), list_id);
+            let mut listed = list(ui, &panel, &lines, &mut selection, Shows { id: list_id, names: &names, reveal });
+            names.after(ui, held, before.clone(), &mut selection, &mut listed.events);
+            if held {
+                listed.squares.clear();
             }
-        }
-        let picked = app.ui.lists.layers.of(panel.identity);
-        picked.settle(|id| panel.doc.layer(*id).is_some());
-        if let Some(menu) = reported.menu {
-            memory.menu = Some(menu);
-        }
-        if let Some(menu) = memory.menu {
-            match list_menu(ui, &panel, &app.ui.lists.layers, menu, &listed.response) {
-                Some(MenuRan::Command(command)) => commands.push(command),
-                Some(MenuRan::SelectByName) => names.arm(ui.ctx(), list_id),
-                None => {}
+            memory.list_rect = Some(listed.response.rect);
+            let mods = craft_ui_widgets::runtime::pointer::mods(ui.ctx());
+            commands.extend(listed.squares.iter().map(|key| square_command(&panel, *key, mods.shift || mods.cmd)));
+            let picks = Picks { before: &before, after: &selection };
+            let reported = apply(ui.ctx(), &panel, &lines, &mut memory, picks, listed.events, listed.keyboard_reorder);
+            commands.extend(reported.commands);
+            reported_status = reported.status;
+            let picked = app.ui.lists.layers.of(panel.identity);
+            if let Some(kept) = reported.picked {
+                if kept.items.iter().all(is_layer) && !kept.items.is_empty() {
+                    let id = |key: &LayerKey| match key {
+                        LayerKey::Layer(id) => Some(*id),
+                        LayerKey::Object(_) => None,
+                    };
+                    *picked.bound() = Selection::new(
+                        kept.items.iter().filter_map(id).collect(),
+                        kept.lead.as_ref().and_then(id),
+                        kept.anchor.as_ref().and_then(id),
+                    );
+                    // The pick's own `layer.activate` makes its lead the active layer.
+                    let active = picked.lead().copied();
+                    app.ui.lists.layer_picks.insert(panel.identity, crate::list_select::LayerPick { over: over.clone(), active });
+                } else {
+                    picked.clear();
+                }
             }
-        }
-        commands.extend(footer(ui, &panel, &app.ui.lists.layers));
+            let picked = app.ui.lists.layers.of(panel.identity);
+            picked.settle(|id| panel.doc.layer(*id).is_some());
+            if let Some(menu) = reported.menu {
+                memory.menu = Some(menu);
+            }
+            if let Some(menu) = memory.menu {
+                match list_menu(ui, &panel, &app.ui.lists.layers, menu, &listed.response) {
+                    Some(MenuRan::Command(command)) => commands.push(command),
+                    Some(MenuRan::SelectByName) => names.arm(ui.ctx(), list_id),
+                    None => {}
+                }
+            }
+            commands.extend(footer(ui, &panel, &app.ui.lists.layers));
+        });
         names.keep(ui.ctx());
         ui.data_mut(|d| d.insert_temp(memory_id, memory));
-        if let Some(status) = reported.status {
+        if let Some(status) = reported_status {
             app.status(crate::i18n::tr(&panel.language, status));
         }
         for (id, params) in commands {

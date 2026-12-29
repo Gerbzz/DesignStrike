@@ -129,7 +129,19 @@ mod framework {
     }
 
     fn decode_nightly_icon() -> egui::ColorImage {
-        decode_icon(NIGHTLY_ICON_PNG)
+        let mut img = decode_icon(NIGHTLY_ICON_PNG);
+        // Shift NightlyV1 to a distinct cool-indigo channel badge while preserving exact alpha and rounded corners.
+        for px in &mut img.pixels {
+            let a = px.a();
+            if a == 0 {
+                continue;
+            }
+            let r = (u16::from(px.r()) * 55 / 100) as u8;
+            let g = (u16::from(px.g()) * 72 / 100) as u8;
+            let b = ((u16::from(px.b()) * 90 + u16::from(a) * 35) / 100).min(u16::from(a)) as u8;
+            *px = egui::Color32::from_rgba_premultiplied(r, g, b, a);
+        }
+        img
     }
 
     /// The app icon at the start of the bar: decorative (empty label -> `Role::None`, `Sense::empty()`),
@@ -368,15 +380,20 @@ mod framework {
     }
 
     /// The Export & Package quick-action menu in the application bar (replaces the passive Share placeholder).
-    fn export_menu(app: &DesignApp, ui: &mut egui::Ui, asks: Asks<'_>) {
+    fn export_menu(app: &DesignApp, ui: &mut egui::Ui, asks: Asks<'_>, enabled: bool) {
         let lang = app.ui.language.clone();
         let tr = |s: &str| crate::i18n::tr(&lang, s).to_string();
         let label = tr("Export & Package");
+        let tip = if enabled { label.clone() } else { tr("Open a document to export or package") };
         let opener = IconButton::new(IconSpec::svg(crate::icons::id("share")))
             .id_salt("app_bar_share")
             .label(label.clone())
-            .tooltip(label.clone())
+            .tooltip(tip)
+            .enabled(enabled)
             .show(ui);
+        if !enabled {
+            return;
+        }
         let _ = Menu::new(label).id_salt("app_bar_export_menu").opened_by(&opener, Trigger::Click).show(ui, |ui, _| {
             let items: &[Option<(&str, &str)>] = &[
                 Some(("app.exportPdf", "Export PDF…")),
@@ -405,12 +422,22 @@ mod framework {
     }
 
     /// The workspace menu: the workspaces, Reset, New Workspace and Delete Workspace.
-    fn workspace_menu(app: &DesignApp, ui: &mut egui::Ui, asks: Asks<'_>) {
+    fn workspace_menu(app: &DesignApp, ui: &mut egui::Ui, asks: Asks<'_>, enabled: bool) {
         let lang = app.ui.language.clone();
         let tr = |s: &str| crate::i18n::tr(&lang, s).to_string();
         let current = app.ui.workspace.clone();
         let shown = crate::i18n::workspace_name(&lang, &current);
-        let opener = Button::new(tr("Workspace")).painted(format!("{shown} ▾")).id_salt("app_bar_workspace").variant(Variant::GHOST).show(ui);
+        let tip = if enabled { tr("Workspace") } else { tr("Open a document to switch workspaces") };
+        let opener = Button::new(tr("Workspace"))
+            .painted(format!("{shown} ▾"))
+            .id_salt("app_bar_workspace")
+            .variant(Variant::GHOST)
+            .tooltip(tip)
+            .enabled(enabled)
+            .show(ui);
+        if !enabled {
+            return;
+        }
         let customs: Vec<String> = app.ui.custom_workspaces.iter().map(|w| w.name.clone()).collect();
         let _ = Menu::new(tr("Workspace")).id_salt("app_bar_workspace_menu").opened_by(&opener.response, Trigger::Click).show(ui, |ui, _| {
             for w in menus::WORKSPACES.iter().map(|w| w.to_string()).chain(customs.iter().cloned()) {
@@ -476,8 +503,9 @@ mod framework {
                     }
                 },
                 |ui, _| {
-                    export_menu(app_ref, ui, &asks);
-                    workspace_menu(app_ref, ui, &asks);
+                    let doc_active = !no_doc && !app_ref.home_visible();
+                    export_menu(app_ref, ui, &asks, !no_doc);
+                    workspace_menu(app_ref, ui, &asks, doc_active);
                     search(app_ref, ui, &asks);
                 },
             );

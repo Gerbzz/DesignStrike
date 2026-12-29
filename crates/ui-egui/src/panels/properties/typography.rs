@@ -415,8 +415,7 @@ mod framework {
         sub, text_attrs, units, usable_axes, variable_font_style,
     };
     use crate::framework_transform::{
-        Letters, Number, Quantity, caption, check, choice, font_style_select, icon_button, icon_number, icon_toggle, letters_button, number_field,
-        swatch_select,
+        Number, Quantity, caption, check, choice, font_style_select, icon_button, icon_number, icon_toggle, number_field, swatch_select,
     };
     use crate::framework_transform::{icon_tip, text_edit_target};
     use crate::panels::properties::text::framework::{kerning_field, language_select};
@@ -520,22 +519,22 @@ mod framework {
         let ul = c["underline"].as_bool().unwrap_or(false);
         let st = c["strikethrough"].as_bool().unwrap_or(false);
         let sup = c["position"].as_str() == Some("superscript");
-        let buttons: [(&'static str, bool, String, bool, &'static str, Value); 6] = [
-            ("B", false, tip(app, "Bold", "type.bold"), weight >= 650.0, "type.bold", json!({})),
-            ("I", false, tip(app, "Italic", "type.italic"), italic, "type.italic", json!({})),
-            ("TT", false, tr("All Caps"), caps, "type.char", json!({"attrs": {"capitalization": if caps { "normal" } else { "allCaps" }}})),
-            ("U", false, tr("Underline"), ul, "type.char", json!({"attrs": {"underline": !ul}})),
-            ("S", true, tr("Strikethrough"), st, "type.char", json!({"attrs": {"strikethrough": !st}})),
-            ("T¹", false, tr("Superscript"), sup, "type.char", json!({"attrs": {"position": if sup { "normal" } else { "superscript" }}})),
+        let buttons: [(&'static str, String, bool, &'static str, Value); 6] = [
+            ("bold", tip(app, "Bold", "type.bold"), weight >= 650.0, "type.bold", json!({})),
+            ("italic", tip(app, "Italic", "type.italic"), italic, "type.italic", json!({})),
+            ("all-caps", tr("All Caps"), caps, "type.char", json!({"attrs": {"capitalization": if caps { "normal" } else { "allCaps" }}})),
+            ("underline", tr("Underline"), ul, "type.char", json!({"attrs": {"underline": !ul}})),
+            ("strikethrough", tr("Strikethrough"), st, "type.char", json!({"attrs": {"strikethrough": !st}})),
+            ("superscript", tr("Superscript"), sup, "type.char", json!({"attrs": {"position": if sup { "normal" } else { "superscript" }}})),
         ];
         // OpenType follows the six buttons when the panel has the room for its word, and takes a row below them when not.
         let strip = 6.0 * 30.0;
         let wanted = caption_width(app, ui, &["OpenType"]) + 24.0;
         let beside = full_width(ui) - strip >= wanted;
         let b = block(ui, if beside { 22.0 } else { 22.0 + 4.0 + 22.0 });
-        for (k, (text, struck, label, on, cmd, params)) in buttons.into_iter().enumerate() {
+        for (k, (icon, label, on, cmd, params)) in buttons.into_iter().enumerate() {
             let (at, id) = (sub(b, k as f32 * 30.0, 0.0, 26.0, 22.0), cid(ui, ("char-button", k)));
-            if letters_button(ui, at, id, Letters { text, struck }, &label, on) {
+            if icon_toggle(ui, at, id, icon, &label, on) {
                 let _ = app.run(cmd, params);
             }
         }
@@ -947,11 +946,11 @@ mod framework_tests {
         // A dialog the menus offer without text gives back its refusal.
         let ran = crate::menus::run_ui(&mut app, super::MENU_COMMAND, &json!({"row": "Keep Options…"})).expect("a UI command");
         assert!(ran.is_err() && app.ui.dialog.is_none(), "Keep Options… opens nothing without text: {ran:?}");
-        // A row the app does not do yet says so; the current direction is only unavailable without text.
+        // Convert Bullets and Numbering to Text is wired to list.convertToText and refuses cleanly without text.
         let run = |app: &mut crate::DesignApp, row: &str| {
             crate::menus::run_ui(app, super::MENU_COMMAND, &json!({"row": row})).expect("a UI command").expect_err("refused without text")
         };
-        assert!(run(&mut app, "Convert Bullets and Numbering to Text").contains("not supported"));
+        assert!(!run(&mut app, "Convert Bullets and Numbering to Text").contains("not supported"));
         assert!(!run(&mut app, "Left to Right").contains("not supported"));
     }
 

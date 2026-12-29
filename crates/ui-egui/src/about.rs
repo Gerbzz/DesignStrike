@@ -177,11 +177,15 @@ mod framework {
             .sizing(Sizing::FillWidth)
             .show(ui);
         Row::new().id_salt("about_links").wrap(true).show(ui, |ui, _| {
-            for (text, key) in [("Project source", "github"), ("Report an issue", "issues"), ("PWDS Strike Suite", "website")] {
+            for (idx, (text, key)) in [("Project source", "github"), ("Report an issue", "issues"), ("PWDS Strike Suite", "website")].into_iter().enumerate() {
+                if idx > 0 {
+                    Text::new("·").shade(Shade::Faint).show(ui);
+                }
                 if Link::new(tr(text)).url(links::get(key).unwrap_or_default().to_string()).id_salt(key).show(ui).clicked() {
                     *open = Some(key);
                 }
             }
+            Text::new("·").shade(Shade::Faint).show(ui);
             if Link::new(tr("Original DesignCraft project"))
                 .url("https://github.com/storytold/designcraft".to_owned())
                 .id_salt("upstream_designcraft")

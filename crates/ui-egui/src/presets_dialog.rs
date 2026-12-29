@@ -506,7 +506,7 @@ fn run_action(app: &mut DesignApp, kind: &'static dyn KindOps, action: Action, k
                 Err(e) => report(app, e),
             }
         }
-        (Action::Export, Some((Source::BuiltIn, _))) => say(app, "Built-in presets can't be exported: every copy of DesignCraft has them."),
+        (Action::Export, Some((Source::BuiltIn, _))) => say(app, "Built-in presets can't be exported: every copy of DesignStrike has them."),
         (Action::Export, Some((source, name))) => {
             if let Err(e) = app.run("app.exportPresets", json!({"kind": id, "name": name, "source": source_word(source)})) {
                 report(app, e);

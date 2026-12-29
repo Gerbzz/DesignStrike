@@ -236,10 +236,9 @@ mod framework {
             let out = SplitButton::new(tr("Fit Text"), &entries)
                 .icon(IconSpec::glyph(&face))
                 .id_salt("task_bar_fit_text")
-                .size(craft_theme::ControlSize::Sm)
                 .tooltip(tr("Fit frame height to text"))
                 .show(ui);
-            if out.response.clicked() {
+            if out.activated {
                 asks.push(Ask::Run("object.textFrameOptions", json!({"autoSize": "heightOnly"})));
             }
             if let Some(mode) = out.chosen {

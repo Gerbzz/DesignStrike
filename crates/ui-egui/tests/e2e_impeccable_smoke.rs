@@ -99,10 +99,14 @@ fn e2e_all_themes_zero_wcag_warnings_and_unified_radii() {
 fn e2e_start_screen_clean_chrome_and_preset_workflow() {
     let app = make_app();
     let mut h = build_harness(app, vec2(1440.0, 900.0), 1.0);
-    // Start Screen with no document open hides inactive editor toolbar and empty Properties dock.
+    // Start Screen with no document open hides inactive editor toolbar, empty Properties dock, and empty status bar,
+    // and disables document-only Export & Package and Workspace chrome.
     assert!(h.query_by_label("Welcome to DesignStrike").is_some(), "Start Screen hero title must be visible");
     assert!(h.query_by_label("No document open").is_none(), "Empty Properties dock must stay hidden on Start Screen");
     assert!(h.query_by_label("Keyboard Shortcuts…").is_some(), "Keyboard Shortcuts entry should be discoverable from Start Screen");
+    let disabled_export = h.get_by_role_and_label(Role::Button, "Export & Package").rect().center();
+    click_pos(&mut h, disabled_export);
+    assert!(h.query_by_label("Export PDF…").is_none(), "Disabled Export & Package must not open a dead menu on Start Screen");
 
     // Category tabs cover Japanese and Web & Mobile presets cleanly.
     let jp_tab = h.get_by_label("Japanese").rect().center();
@@ -326,7 +330,11 @@ fn e2e_compact_and_desktop_viewports_across_themes_zero_panics() {
             h.state_mut().run("window.brightness", json!({"brightness": level.id()})).unwrap();
             step_n(&mut h, 3);
         }
-        // Open Preferences (File Handling & AI Agents) and About without panicking.
+        // Open Preferences (Interface & File Handling) and About without panicking, and verify DesignStrike branding.
+        h.state_mut().run("app.preferences", json!({"section": "interface"})).unwrap();
+        step_n(&mut h, 3);
+        assert!(h.query_by_label("DesignStrike").is_some(), "Preferences > Interface names DesignStrike on Apply to");
+        assert!(h.query_by_label("DesignCraft").is_none(), "Preferences > Interface must not leak DesignCraft");
         h.state_mut().run("app.preferences", json!({"section": "files"})).unwrap();
         step_n(&mut h, 3);
         assert!(h.query_by_label("DesignStrike (.designcraft)").is_some() || h.state().ui.dialog.is_some());

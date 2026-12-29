@@ -16,8 +16,8 @@ Write-Host "==> [1/4] Engine list & link tests"
 cargo test -p designcraft-engine --lib -- --nocapture cmd::lists links::tests::project_links_are_owned_by_the_fork
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-Write-Host "==> [2/4] UI contrast, Start Screen, Chrome, Help, Dialogs, and E2E Impeccable smoke tests"
-cargo test -p designcraft-ui-egui --lib -- --nocapture appearance::tests chrome::start_screen::tests menus::tests::start_screen menus::tests::help_links dialogs::successor_dialog_tests a_narrow_window_scrolls_the_app_bar a_wide_window_does_not_scroll_the_bars the_app_bar_does_not_scroll_at_115_percent the_empty_mac_title_bar_zooms_and_moves_the_window the_mac_app_bar_centres_and_clears_the_traffic_lights the_mac_window_is_not_movable_on_the_title_bar_controls
+Write-Host "==> [2/4] UI contrast, Start Screen, Chrome, Typography, Links, Layers, Interactive, Help, Dialogs, and E2E Impeccable smoke tests"
+cargo test -p designcraft-ui-egui --lib -- --nocapture appearance::tests chrome::tests chrome::start_screen::tests menus::tests::start_screen menus::tests::help_links dialogs::successor_dialog_tests panels::properties::typography panels::properties::links panels::interactive::ui223_tags_xml_workflow_tests panels::layers object_style_dialog
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 cargo test -p designcraft-ui-egui --test e2e_impeccable_smoke -- --nocapture
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -74,14 +74,14 @@ if ($CaptureScreenshots) {
             '{"empty": true, "width": 1440, "height": 900, "scale": 2.0}',
             '{"steps": 6}',
             ('{"shot": "' + ((Join-Path $ShotDir 'welcome-dark-1440.png') -replace '\\', '/') + '"}'),
-            '{"method": "ui.click", "params": {"x": 448, "y": 185}}',
-            '{"steps": 4}',
-            ('{"shot": "' + ((Join-Path $ShotDir 'welcome-japanese-1440.png') -replace '\\', '/') + '"}'),
-            '{"method": "ui.click", "params": {"x": 328, "y": 185}}',
             '{"method": "engine.execute", "params": {"command": "window.brightness", "params": {"brightness": "light"}}}',
             '{"steps": 4}',
             ('{"shot": "' + ((Join-Path $ShotDir 'welcome-light-1440.png') -replace '\\', '/') + '"}'),
             '{"method": "engine.execute", "params": {"command": "window.brightness", "params": {"brightness": "mediumDark"}}}',
+            '{"method": "ui.click", "params": {"x": 448, "y": 185}}',
+            '{"method": "ui.move", "params": {"x": 20, "y": 860}}',
+            '{"steps": 4}',
+            ('{"shot": "' + ((Join-Path $ShotDir 'welcome-japanese-1440.png') -replace '\\', '/') + '"}'),
             '{"method": "engine.execute", "params": {"command": "file.newSample", "params": {}}}',
             '{"steps": 14}',
             '{"method": "engine.execute", "params": {"command": "view.goToPage", "params": {"page": 2}}}',

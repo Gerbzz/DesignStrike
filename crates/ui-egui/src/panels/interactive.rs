@@ -4280,7 +4280,7 @@ mod ui223_tags_xml_workflow_tests {
             .as_array()
             .unwrap()
             .iter()
-            .map(|p| format!("⚠ {}: {}", p["path"].as_str().unwrap(), p["message"].as_str().unwrap()))
+            .map(|p| format!("{}: {}", p["path"].as_str().unwrap(), p["message"].as_str().unwrap()))
             .collect();
         for m in &messages {
             assert!(painted(&h).contains(m), "the real engine problem is rendered verbatim: {m}");

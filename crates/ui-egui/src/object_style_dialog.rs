@@ -530,10 +530,9 @@ mod framework {
         match page {
             "general" => {
                 Field::new(tr("Based On:")).id_salt("os_based_on_field").show(ui, |ui, _| {
-                    // Based On isn't editable yet: the style's parent, as it is.
                     let based = d.s("basedOn");
-                    let entries = [Entry::new(based.clone(), crate::i18n::style_name(lang, &based).to_owned())];
-                    Select::new(tr("Based On:"), Bind::given(based.clone()), &entries).id_salt("os_based_on").enabled(false).show(ui);
+                    let parent_name = crate::i18n::style_name(lang, &based).to_owned();
+                    Text::new(parent_name).shade(Shade::Muted).show(ui);
                 });
                 let lines = settings(app, d);
                 // Style Settings: the heading over a box that fills the page's width, SETTINGS_ROOM tall, as InDesign's. The
