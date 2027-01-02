@@ -340,102 +340,137 @@ fn designstrike_shape() -> craft_theme::ShapeSeed {
     }
 }
 
-/// Committed WCAG-AA editorial pressroom studio palette overrides for DesignStrike's built-in themes.
-/// Every surface/text/accent pair clears WCAG AA (>= 4.5:1 text/links, >= 3.0:1 non-text indicators) with zero warnings.
+/// Committed WCAG-AA palette overrides for DesignStrike's built-in themes:
+/// - Dark themes: Spotify Matte Neutral Charcoal (`#000000` pasteboard / `#121212` base / `#181818` panels & rails /
+///   `#242424` elevated controls & inputs / `#282828` hover / `#FFFFFF` primary ink / `#B3B3B3` muted ink) +
+///   PWDS Strike Orange (`#F97316` primary, `#FB923C` bright hover, `#EA580C` active, `#000000` ink on filled orange).
+/// - Every surface/text/accent pair clears WCAG AA (>= 4.5:1 text/links, >= 3.0:1 non-text indicators) with zero warnings.
 fn editorial_palette(theme_id: &str, mode: Mode) -> Option<(Vec<(ColorToken, Rgba)>, Rgba)> {
     use ColorToken as C;
     match (theme_id, mode) {
-        // Default Medium Dark ("Obsidian Ink & Pressroom Cobalt")
+        // Default Medium Dark ("Spotify Matte Charcoal & PWDS Strike Orange")
         (ARTCRAFT, Mode::Dark) => Some((
             vec![
-                (C::SurfaceBackground, rgb(0x14, 0x17, 0x1D)),
-                (C::SurfaceChrome, rgb(0x18, 0x1C, 0x24)),
-                (C::SurfaceCanvas, rgb(0x1D, 0x22, 0x2B)),
-                (C::SurfacePanel, rgb(0x21, 0x26, 0x30)),
-                (C::SurfaceRaised, rgb(0x29, 0x2F, 0x3B)),
-                (C::SurfaceTitle, rgb(0x26, 0x2C, 0x38)),
-                (C::SurfaceSunken, rgb(0x16, 0x1A, 0x22)),
-                (C::SurfaceControl, rgb(0x2B, 0x32, 0x40)),
-                (C::StateHover, rgb(0x34, 0x3D, 0x4E)),
-                (C::StatePressed, rgb(0x14, 0x18, 0x20)),
-                (C::StateSelected, rgb(0x26, 0x3B, 0x5C)),
-                (C::StateSelectedHover, rgb(0x2F, 0x47, 0x6E)),
-                (C::AccentSoft, rgb(0x1B, 0x2A, 0x42)),
-                (C::AccentIndicator, rgb(0x6C, 0xAD, 0xFF)),
-                (C::AccentIndicatorHover, rgb(0x88, 0xBE, 0xFF)),
-                (C::AccentIndicatorPressed, rgb(0x52, 0x99, 0xF5)),
-                (C::AccentText, rgb(0x8B, 0xC1, 0xFF)),
-                (C::AccentOnSoft, rgb(0xB8, 0xD8, 0xFF)),
-                (C::AccentFill, rgb(0x1F, 0x5A, 0xCE)),
-                (C::AccentFillHover, rgb(0x29, 0x68, 0xE0)),
-                (C::AccentFillPressed, rgb(0x17, 0x4A, 0xB2)),
-                (C::SurfacePrimary, rgb(0x1F, 0x5A, 0xCE)),
-                (C::SurfacePrimaryHover, rgb(0x29, 0x68, 0xE0)),
-                (C::SurfacePrimaryPressed, rgb(0x17, 0x4A, 0xB2)),
-                (C::TextNormal, rgb(0xEE, 0xF2, 0xF8)),
-                (C::TextMuted, rgb(0xC6, 0xD0, 0xDF)),
-                (C::TextFaint, rgb(0xA9, 0xB6, 0xCA)),
-                (C::TextOnSelected, rgb(0xF4, 0xF7, 0xFC)),
-                (C::TextOnAccentIndicator, rgb(0x0B, 0x11, 0x1A)),
-                (C::TextOnAccentFill, WHITE),
-                (C::TextOnPrimary, WHITE),
-                (C::LineBorder, rgb(0x31, 0x39, 0x48)),
-                (C::LineDivider, rgb(0x2B, 0x32, 0x40)),
-                (C::LineControlEdge, rgb(0x4E, 0x5A, 0x6E)),
-                (C::LineMark, rgb(0x9A, 0xA8, 0xBE)),
-                (C::LineFocus, rgb(0x7B, 0xB6, 0xFF)),
-                (C::StatusGoodText, rgb(0x74, 0xDF, 0x9E)),
-                (C::StatusWarnText, rgb(0xF5, 0xC4, 0x51)),
-                (C::StatusBadText, rgb(0xFF, 0x8C, 0x8C)),
-                (C::StatusInfoText, rgb(0x8B, 0xC1, 0xFF)),
+                (C::SurfaceBackground, rgb(0x12, 0x12, 0x12)),
+                (C::SurfaceChrome, rgb(0x12, 0x12, 0x12)),
+                (C::SurfacePage, rgb(0x12, 0x12, 0x12)),
+                (C::SurfaceCanvas, BLACK),
+                (C::SurfaceCanvasPattern, BLACK),
+                (C::SurfacePanel, rgb(0x18, 0x18, 0x18)),
+                (C::SurfaceRaised, rgb(0x24, 0x24, 0x24)),
+                (C::SurfaceTitle, rgb(0x1E, 0x1E, 0x1E)),
+                (C::SurfaceSunken, rgb(0x24, 0x24, 0x24)),
+                (C::SurfaceLane, rgb(0x14, 0x14, 0x14)),
+                (C::SurfaceControl, rgb(0x24, 0x24, 0x24)),
+                (C::StateHover, rgb(0x28, 0x28, 0x28)),
+                (C::StatePressed, rgb(0x12, 0x12, 0x12)),
+                (C::StateSelected, rgb(0x2A, 0x2A, 0x2A)),
+                (C::StateSelectedHover, rgb(0x33, 0x33, 0x33)),
+                (C::AccentSoft, rgb(0x2E, 0x1B, 0x0E)),
+                (C::AccentBorder, rgb(0xF9, 0x73, 0x16)),
+                (C::AccentIndicator, rgb(0xF9, 0x73, 0x16)),
+                (C::AccentIndicatorHover, rgb(0xFB, 0x92, 0x3C)),
+                (C::AccentIndicatorPressed, rgb(0xEA, 0x58, 0x0C)),
+                (C::AccentText, rgb(0xFB, 0x92, 0x3C)),
+                (C::AccentOnSoft, rgb(0xFB, 0x92, 0x3C)),
+                (C::AccentFill, rgb(0xF9, 0x73, 0x16)),
+                (C::AccentFillHover, rgb(0xFB, 0x92, 0x3C)),
+                (C::AccentFillPressed, rgb(0xEA, 0x58, 0x0C)),
+                (C::SurfacePrimary, rgb(0xF9, 0x73, 0x16)),
+                (C::SurfacePrimaryHover, rgb(0xFB, 0x92, 0x3C)),
+                (C::SurfacePrimaryPressed, rgb(0xEA, 0x58, 0x0C)),
+                (C::TextNormal, WHITE),
+                (C::TextMuted, rgb(0xB3, 0xB3, 0xB3)),
+                (C::TextFaint, rgb(0x9E, 0x9E, 0x9E)),
+                (C::TextDisabled, rgb(0x6E, 0x6E, 0x6E)),
+                (C::TextOnSelected, WHITE),
+                (C::TextOnAccentIndicator, BLACK),
+                (C::TextOnAccentFill, BLACK),
+                (C::TextOnPrimary, BLACK),
+                (C::LineBorder, rgb(0x2A, 0x2A, 0x2A)),
+                (C::LineDivider, rgb(0x24, 0x24, 0x24)),
+                (C::LineControlEdge, rgb(0x3E, 0x3E, 0x3E)),
+                (C::LineMark, rgb(0x8E, 0x8E, 0x8E)),
+                (C::LineGrip, rgb(0x48, 0x48, 0x48)),
+                (C::LineFrame, rgb(0x0A, 0x0A, 0x0A)),
+                (C::LineFocus, rgb(0xF9, 0x73, 0x16)),
+                (C::OverlayStroke, rgb(0xFD, 0xBA, 0x74)),
+                (C::OverlayCursor, WHITE),
+                (C::OverlayCaret, WHITE),
+                (C::StatusGoodText, rgb(0x4A, 0xDE, 0x80)),
+                (C::StatusWarnText, rgb(0xFB, 0xBF, 0x24)),
+                (C::StatusBadText, rgb(0xF8, 0x71, 0x71)),
+                (C::StatusInfoText, rgb(0xFB, 0x92, 0x3C)),
+                (C::StatusInfoOnNeutral, rgb(0xFB, 0x92, 0x3C)),
+                (C::StatusInfoSoft, rgb(0x2E, 0x1B, 0x0E)),
+                (C::StatusInfoBorder, rgb(0xC2, 0x41, 0x0C)),
+                (C::StatusInfoSolid, rgb(0xF9, 0x73, 0x16)),
+                (C::StatusInfoSolidHover, rgb(0xFB, 0x92, 0x3C)),
+                (C::StatusInfoSolidPressed, rgb(0xEA, 0x58, 0x0C)),
             ],
-            rgb(0x17, 0x1B, 0x24),
+            rgb(0x12, 0x12, 0x12),
         )),
-        // Deep Dark ("Midnight Carbon & Cobalt")
+        // Deep Dark ("Spotify Pitch Charcoal & PWDS Strike Orange")
         (PRO, Mode::Dark) => Some((
             vec![
-                (C::SurfaceBackground, rgb(0x0F, 0x12, 0x17)),
-                (C::SurfaceChrome, rgb(0x13, 0x17, 0x1E)),
-                (C::SurfaceCanvas, rgb(0x17, 0x1B, 0x24)),
-                (C::SurfacePanel, rgb(0x1B, 0x20, 0x29)),
-                (C::SurfaceRaised, rgb(0x23, 0x29, 0x35)),
-                (C::SurfaceTitle, rgb(0x20, 0x26, 0x31)),
-                (C::SurfaceSunken, rgb(0x11, 0x15, 0x1C)),
-                (C::SurfaceControl, rgb(0x25, 0x2C, 0x39)),
-                (C::StateHover, rgb(0x2E, 0x36, 0x46)),
-                (C::StatePressed, rgb(0x10, 0x14, 0x1B)),
-                (C::StateSelected, rgb(0x21, 0x36, 0x54)),
-                (C::StateSelectedHover, rgb(0x2A, 0x43, 0x68)),
-                (C::AccentSoft, rgb(0x18, 0x27, 0x3D)),
-                (C::AccentIndicator, rgb(0x6C, 0xAD, 0xFF)),
-                (C::AccentIndicatorHover, rgb(0x88, 0xBE, 0xFF)),
-                (C::AccentIndicatorPressed, rgb(0x52, 0x99, 0xF5)),
-                (C::AccentText, rgb(0x8B, 0xC1, 0xFF)),
-                (C::AccentOnSoft, rgb(0xB8, 0xD8, 0xFF)),
-                (C::AccentFill, rgb(0x1F, 0x5A, 0xCE)),
-                (C::AccentFillHover, rgb(0x29, 0x68, 0xE0)),
-                (C::AccentFillPressed, rgb(0x17, 0x4A, 0xB2)),
-                (C::SurfacePrimary, rgb(0x1F, 0x5A, 0xCE)),
-                (C::SurfacePrimaryHover, rgb(0x29, 0x68, 0xE0)),
-                (C::SurfacePrimaryPressed, rgb(0x17, 0x4A, 0xB2)),
-                (C::TextNormal, rgb(0xF0, 0xF4, 0xFA)),
-                (C::TextMuted, rgb(0xC6, 0xD0, 0xDF)),
-                (C::TextFaint, rgb(0xA4, 0xB1, 0xC6)),
-                (C::TextOnSelected, rgb(0xF4, 0xF7, 0xFC)),
-                (C::TextOnAccentIndicator, rgb(0x0B, 0x11, 0x1A)),
-                (C::TextOnAccentFill, WHITE),
-                (C::TextOnPrimary, WHITE),
-                (C::LineBorder, rgb(0x2A, 0x32, 0x40)),
-                (C::LineDivider, rgb(0x24, 0x2B, 0x38)),
-                (C::LineControlEdge, rgb(0x47, 0x53, 0x67)),
-                (C::LineMark, rgb(0x94, 0xA2, 0xB8)),
-                (C::LineFocus, rgb(0x7B, 0xB6, 0xFF)),
-                (C::StatusGoodText, rgb(0x74, 0xDF, 0x9E)),
-                (C::StatusWarnText, rgb(0xF5, 0xC4, 0x51)),
-                (C::StatusBadText, rgb(0xFF, 0x8C, 0x8C)),
-                (C::StatusInfoText, rgb(0x8B, 0xC1, 0xFF)),
+                (C::SurfaceBackground, rgb(0x0E, 0x0E, 0x0E)),
+                (C::SurfaceChrome, rgb(0x0E, 0x0E, 0x0E)),
+                (C::SurfacePage, rgb(0x0E, 0x0E, 0x0E)),
+                (C::SurfaceCanvas, BLACK),
+                (C::SurfaceCanvasPattern, BLACK),
+                (C::SurfacePanel, rgb(0x14, 0x14, 0x14)),
+                (C::SurfaceRaised, rgb(0x20, 0x20, 0x20)),
+                (C::SurfaceTitle, rgb(0x1A, 0x1A, 0x1A)),
+                (C::SurfaceSunken, rgb(0x20, 0x20, 0x20)),
+                (C::SurfaceLane, rgb(0x10, 0x10, 0x10)),
+                (C::SurfaceControl, rgb(0x20, 0x20, 0x20)),
+                (C::StateHover, rgb(0x26, 0x26, 0x26)),
+                (C::StatePressed, rgb(0x0C, 0x0C, 0x0C)),
+                (C::StateSelected, rgb(0x28, 0x28, 0x28)),
+                (C::StateSelectedHover, rgb(0x30, 0x30, 0x30)),
+                (C::AccentSoft, rgb(0x2B, 0x19, 0x0D)),
+                (C::AccentBorder, rgb(0xF9, 0x73, 0x16)),
+                (C::AccentIndicator, rgb(0xF9, 0x73, 0x16)),
+                (C::AccentIndicatorHover, rgb(0xFB, 0x92, 0x3C)),
+                (C::AccentIndicatorPressed, rgb(0xEA, 0x58, 0x0C)),
+                (C::AccentText, rgb(0xFB, 0x92, 0x3C)),
+                (C::AccentOnSoft, rgb(0xFB, 0x92, 0x3C)),
+                (C::AccentFill, rgb(0xF9, 0x73, 0x16)),
+                (C::AccentFillHover, rgb(0xFB, 0x92, 0x3C)),
+                (C::AccentFillPressed, rgb(0xEA, 0x58, 0x0C)),
+                (C::SurfacePrimary, rgb(0xF9, 0x73, 0x16)),
+                (C::SurfacePrimaryHover, rgb(0xFB, 0x92, 0x3C)),
+                (C::SurfacePrimaryPressed, rgb(0xEA, 0x58, 0x0C)),
+                (C::TextNormal, WHITE),
+                (C::TextMuted, rgb(0xB3, 0xB3, 0xB3)),
+                (C::TextFaint, rgb(0x9A, 0x9A, 0x9A)),
+                (C::TextDisabled, rgb(0x6A, 0x6A, 0x6A)),
+                (C::TextOnSelected, WHITE),
+                (C::TextOnAccentIndicator, BLACK),
+                (C::TextOnAccentFill, BLACK),
+                (C::TextOnPrimary, BLACK),
+                (C::LineBorder, rgb(0x26, 0x26, 0x26)),
+                (C::LineDivider, rgb(0x20, 0x20, 0x20)),
+                (C::LineControlEdge, rgb(0x3A, 0x3A, 0x3A)),
+                (C::LineMark, rgb(0x8C, 0x8C, 0x8C)),
+                (C::LineGrip, rgb(0x44, 0x44, 0x44)),
+                (C::LineFrame, rgb(0x08, 0x08, 0x08)),
+                (C::LineFocus, rgb(0xF9, 0x73, 0x16)),
+                (C::OverlayStroke, rgb(0xFD, 0xBA, 0x74)),
+                (C::OverlayCursor, WHITE),
+                (C::OverlayCaret, WHITE),
+                (C::StatusGoodText, rgb(0x4A, 0xDE, 0x80)),
+                (C::StatusWarnText, rgb(0xFB, 0xBF, 0x24)),
+                (C::StatusBadText, rgb(0xF8, 0x71, 0x71)),
+                (C::StatusInfoText, rgb(0xFB, 0x92, 0x3C)),
+                (C::StatusInfoOnNeutral, rgb(0xFB, 0x92, 0x3C)),
+                (C::StatusInfoSoft, rgb(0x2B, 0x19, 0x0D)),
+                (C::StatusInfoBorder, rgb(0xC2, 0x41, 0x0C)),
+                (C::StatusInfoSolid, rgb(0xF9, 0x73, 0x16)),
+                (C::StatusInfoSolidHover, rgb(0xFB, 0x92, 0x3C)),
+                (C::StatusInfoSolidPressed, rgb(0xEA, 0x58, 0x0C)),
             ],
-            rgb(0x12, 0x16, 0x1E),
+            rgb(0x0E, 0x0E, 0x0E),
         )),
         // Light ("Editorial Paper & Deep Cobalt Ink")
         (PRO | ARTCRAFT, Mode::Light) => Some((
@@ -1530,12 +1565,49 @@ mod tests {
             );
             if look.contrast == Contrast::Standard {
                 let r = look.resolved.tokens.shape.radius;
-                assert!(
-                    r.button <= 8.0 && r.control <= 8.0,
-                    "{level:?} should not mix full-pill buttons with sharp controls: {r:?}"
-                );
+                assert!(r.button <= 8.0 && r.control <= 8.0, "{level:?} should not mix full-pill buttons with sharp controls: {r:?}");
             }
         }
+    }
+
+    #[test]
+    fn default_dark_theme_is_spotify_neutral_charcoal_with_strike_orange() {
+        let look = level_look(Brightness::MediumDark);
+        let c = &look.resolved.tokens;
+        let is_neutral = |rgba: Rgba| rgba.0[0] == rgba.0[1] && rgba.0[1] == rgba.0[2];
+        assert_eq!(c.color(C::SurfaceCanvas), BLACK, "pasteboard void must be pure #000000");
+        assert_eq!(c.color(C::SurfaceBackground), rgb(0x12, 0x12, 0x12), "base must be #121212");
+        assert_eq!(c.color(C::SurfacePanel), rgb(0x18, 0x18, 0x18), "panels & rails must be #181818");
+        assert_eq!(c.color(C::SurfaceRaised), rgb(0x24, 0x24, 0x24), "elevated controls must be #242424");
+        assert_eq!(c.color(C::SurfaceSunken), rgb(0x24, 0x24, 0x24), "inputs must be #242424");
+        assert_eq!(c.color(C::StateHover), rgb(0x28, 0x28, 0x28), "hover must be #282828");
+        assert_eq!(c.color(C::TextNormal), WHITE, "primary ink must be #FFFFFF");
+        assert_eq!(c.color(C::TextMuted), rgb(0xB3, 0xB3, 0xB3), "muted ink must be #B3B3B3");
+        for neutral in [
+            C::SurfaceBackground,
+            C::SurfaceChrome,
+            C::SurfaceCanvas,
+            C::SurfacePanel,
+            C::SurfaceRaised,
+            C::SurfaceSunken,
+            C::SurfaceControl,
+            C::StateHover,
+            C::StatePressed,
+            C::StateSelected,
+            C::LineBorder,
+            C::LineDivider,
+            C::LineControlEdge,
+        ] {
+            assert!(is_neutral(c.color(neutral)), "{neutral:?} must be neutral charcoal without blue/purple tint: {:?}", c.color(neutral));
+        }
+        assert_eq!(c.color(C::AccentIndicator), rgb(0xF9, 0x73, 0x16), "primary accent must be PWDS Strike Orange #F97316");
+        assert_eq!(c.color(C::AccentIndicatorHover), rgb(0xFB, 0x92, 0x3C), "accent hover must be #FB923C");
+        assert_eq!(c.color(C::AccentIndicatorPressed), rgb(0xEA, 0x58, 0x0C), "accent active must be #EA580C");
+        assert_eq!(c.color(C::SurfacePrimary), rgb(0xF9, 0x73, 0x16), "primary CTA fill must be #F97316");
+        assert_eq!(c.color(C::SurfacePrimaryHover), rgb(0xFB, 0x92, 0x3C), "primary CTA hover must be #FB923C");
+        assert_eq!(c.color(C::SurfacePrimaryPressed), rgb(0xEA, 0x58, 0x0C), "primary CTA pressed must be #EA580C");
+        assert_eq!(c.color(C::TextOnPrimary), BLACK, "filled orange CTA buttons must use #000000 black ink");
+        assert_eq!(c.color(C::TextOnAccentFill), BLACK, "filled orange elements must use #000000 black ink");
     }
 
     #[test]

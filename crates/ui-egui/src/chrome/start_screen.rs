@@ -129,11 +129,7 @@ mod framework {
     /// Human-readable dimension subtitle for a preset card: US pica presets display cleanly in inches (`8.5 × 11 in`).
     fn preset_card_size(p: &Preset) -> String {
         let display_unit = if p.units == Unit::Picas { Unit::Inches } else { p.units };
-        format!(
-            "{} × {}",
-            designcraft_geom::format_measure(p.width, display_unit),
-            designcraft_geom::format_measure(p.height, display_unit)
-        )
+        format!("{} × {}", designcraft_geom::format_measure(p.width, display_unit), designcraft_geom::format_measure(p.height, display_unit))
     }
 
     #[derive(Clone, Debug, PartialEq)]
@@ -311,8 +307,7 @@ mod framework {
                     if Button::new(padded(&lang, "  Open  ")).id_salt("start_open").variant(Variant::SECONDARY).show(ui).clicked() {
                         asks.push(Ask::Run("app.openDialog", json!({})));
                     }
-                    if Button::new(padded(&lang, "  Open sample magazine  ")).id_salt("start_sample").variant(Variant::SECONDARY).show(ui).clicked()
-                    {
+                    if Button::new(padded(&lang, "  Open sample magazine  ")).id_salt("start_sample").variant(Variant::SECONDARY).show(ui).clicked() {
                         asks.push(Ask::Run("file.newSample", json!({})));
                     }
                     if Button::new(tr("Keyboard Shortcuts…")).id_salt("start_shortcuts").variant(Variant::GHOST).show(ui).clicked() {
@@ -380,13 +375,8 @@ mod framework {
                             paint_page_sheet(painter, page, &t, is_web);
                             let max_w = cr.width() - 16.0;
                             let title_galley = crate::rtl::truncated(painter.ctx(), &title, crate::theme::semibold(12.0), t.text_strong, max_w);
-                            painter.galley(
-                                egui::pos2(cr.center().x - title_galley.size().x / 2.0, cr.max.y - 36.0),
-                                title_galley,
-                                t.text_strong,
-                            );
-                            let size_galley =
-                                crate::rtl::truncated(painter.ctx(), &size, egui::FontId::proportional(10.5), t.text_dim, max_w);
+                            painter.galley(egui::pos2(cr.center().x - title_galley.size().x / 2.0, cr.max.y - 36.0), title_galley, t.text_strong);
+                            let size_galley = crate::rtl::truncated(painter.ctx(), &size, egui::FontId::proportional(10.5), t.text_dim, max_w);
                             painter.galley(egui::pos2(cr.center().x - size_galley.size().x / 2.0, cr.max.y - 19.0), size_galley, t.text_dim);
                         };
                         let tip = format!("{} ({})", p.name, size);
@@ -410,7 +400,9 @@ mod framework {
                         Text::new(tr("DesignStrike · Published by PWDS")).role(TypeRole::BodyStrong).show(ui);
                         Row::new().id_salt("start_links").wrap(true).show(ui, |ui, _| {
                             Text::new(tr("Open-source page layout, built from DesignCraft.")).shade(Shade::Muted).show(ui);
-                            for (idx, (text, id)) in [("Source", "help.github"), ("Issues", "help.issues"), ("PWDS Strike Suite", "help.website")].into_iter().enumerate() {
+                            for (idx, (text, id)) in
+                                [("Source", "help.github"), ("Issues", "help.issues"), ("PWDS Strike Suite", "help.website")].into_iter().enumerate()
+                            {
                                 if idx > 0 {
                                     Text::new("·").shade(Shade::Faint).show(ui);
                                 }

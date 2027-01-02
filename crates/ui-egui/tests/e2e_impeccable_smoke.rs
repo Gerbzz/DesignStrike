@@ -129,9 +129,7 @@ fn e2e_start_screen_clean_chrome_and_preset_workflow() {
 fn e2e_zero_dead_chrome_controls_real_wiring() {
     let mut app = make_app();
     app.run("file.new", json!({})).unwrap();
-    let created = app
-        .run("frame.create", json!({"rect": [72, 72, 420, 260], "content": "text", "text": "Alpha\nBeta"}))
-        .unwrap();
+    let created = app.run("frame.create", json!({"rect": [72, 72, 420, 260], "content": "text", "text": "Alpha\nBeta"})).unwrap();
     let fid = created["id"].as_u64().unwrap();
     let sid = created["story"].as_u64().unwrap();
     let graphic = app.run("frame.create", json!({"rect": [72, 300, 260, 420], "content": "graphic"})).unwrap();
@@ -215,10 +213,7 @@ fn e2e_zero_dead_chrome_controls_real_wiring() {
     h.state_mut().ui.dialog = None;
 
     // 7. Help menu has zero duplicate URLs and includes in-app Keyboard Shortcuts.
-    let help = designcraft_ui_egui::menus::menu_tree()
-        .into_iter()
-        .find(|(name, _)| *name == "Help")
-        .expect("Help menu exists");
+    let help = designcraft_ui_egui::menus::menu_tree().into_iter().find(|(name, _)| *name == "Help").expect("Help menu exists");
     let help_ids: Vec<String> = help
         .1
         .into_iter()
@@ -243,9 +238,7 @@ fn e2e_create_edit_save_reopen_and_export_roundtrip() {
 
     let mut app = make_app();
     app.run("file.newSample", json!({})).unwrap();
-    let created = app
-        .run("frame.create", json!({"rect": [72, 72, 360, 220], "content": "text", "text": "DesignStrike Round-Trip Smoke"}))
-        .unwrap();
+    let created = app.run("frame.create", json!({"rect": [72, 72, 360, 220], "content": "text", "text": "DesignStrike Round-Trip Smoke"})).unwrap();
     let sid = created["story"].as_u64().unwrap();
     app.run("text.select", json!({"story": sid, "anchor": 0, "focus": 12})).unwrap();
     app.run("type.char", json!({"attrs": {"size": 16.0}})).unwrap();
@@ -292,10 +285,7 @@ fn e2e_create_edit_save_reopen_and_export_roundtrip() {
     // Re-import exported IDML and confirm text survived.
     app.run("file.openIdml", json!({"path": idml_path.to_string_lossy()})).unwrap();
     let from_idml = &app.session.active().unwrap().doc;
-    assert!(
-        from_idml.stories.values().any(|s| story_text(s).contains("DesignStrike Round-Trip Smoke")),
-        "IDML reimport preserved story text"
-    );
+    assert!(from_idml.stories.values().any(|s| story_text(s).contains("DesignStrike Round-Trip Smoke")), "IDML reimport preserved story text");
 }
 
 #[test]
@@ -309,9 +299,7 @@ fn e2e_clipboard_paste_in_place_and_brand_hygiene() {
     app.run("edit.pasteInPlace", json!({})).unwrap();
     let items = &app.session.active().unwrap().doc.spreads[0].items;
     assert_eq!(items.len(), 2, "Paste in Place duplicates the object");
-    assert!(
-        (items[0].bounds().x0 - items[1].bounds().x0).abs() < 0.01 && (items[0].bounds().y0 - items[1].bounds().y0).abs() < 0.01
-    );
+    assert!((items[0].bounds().x0 - items[1].bounds().x0).abs() < 0.01 && (items[0].bounds().y0 - items[1].bounds().y0).abs() < 0.01);
 
     // Empty-clipboard refusal never leaks upstream DesignCraft branding.
     let mut empty_app = make_app();

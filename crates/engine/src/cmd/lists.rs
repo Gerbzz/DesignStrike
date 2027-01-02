@@ -465,12 +465,7 @@ Flour
         use designcraft_doc::ListType;
         let mut s = Session::new();
         s.execute("file.new", &json!({})).unwrap();
-        let f = s
-            .execute(
-                "frame.create",
-                &json!({"rect": [72, 72, 400, 300], "content": "text", "text": "Alpha\nBeta\nGamma"}),
-            )
-            .unwrap();
+        let f = s.execute("frame.create", &json!({"rect": [72, 72, 400, 300], "content": "text", "text": "Alpha\nBeta\nGamma"})).unwrap();
         let sid = f["story"].as_u64().unwrap();
         s.execute("text.select", &json!({"story": sid, "anchor": 0, "focus": 16})).unwrap();
         s.execute("list.numbers", &json!({"on": true})).unwrap();

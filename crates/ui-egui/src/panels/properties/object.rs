@@ -864,8 +864,7 @@ pub(super) mod framework {
                 crate::framework_transform::MenuRow { key: Some(page_key), label, checked, enabled: true, shortcut: None }
             })
             .collect();
-        let panel_rows =
-            vec![crate::framework_transform::MenuRow { key: None, label: &panel_label, checked: None, enabled: true, shortcut: None }];
+        let panel_rows = vec![crate::framework_transform::MenuRow { key: None, label: &panel_label, checked: None, enabled: true, shortcut: None }];
         if let Some(choice) = crate::framework_transform::menu(ui, id.with("menu"), &fx_label, &fx_opener, &[page_rows, panel_rows]) {
             match choice {
                 Some(page) => {

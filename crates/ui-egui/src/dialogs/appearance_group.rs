@@ -162,9 +162,7 @@ pub(super) fn show(ui: &mut Ui, suite: &SuiteView, draft: &mut AppearanceDraft, 
             Entry::new(MotionChoice::Full, tr("Full")),
             Entry::new(MotionChoice::Reduced, tr("Reduced")),
         ];
-        if let Some(m) =
-            pick_row(ui, &tr("Motion"), "motion", edited.motion.unwrap_or_default(), &motions, None, only(|o| o.motion.is_some()))
-        {
+        if let Some(m) = pick_row(ui, &tr("Motion"), "motion", edited.motion.unwrap_or_default(), &motions, None, only(|o| o.motion.is_some())) {
             now.change.motion = Some(m);
         }
     });
@@ -194,8 +192,7 @@ fn apply_to_row(ui: &mut Ui, suite: &SuiteView, now: &mut AppearanceDraft, tr: &
         }
     };
     Field::new(tr("Apply to")).id_salt("apply_to").show(ui, |ui, _| {
-        if let Some(target) =
-            Segmented::new(tr("Apply to"), Bind::given(now.target), &targets).layout(SegmentedLayout::Row).show(ui).value().copied()
+        if let Some(target) = Segmented::new(tr("Apply to"), Bind::given(now.target), &targets).layout(SegmentedLayout::Row).show(ui).value().copied()
         {
             now.target = target;
         }
@@ -281,16 +278,8 @@ fn theme_list_row(
         } else {
             row.trailing_part_revealed(STAR, TrailingFace::Icon(IconId::new("star").into()), tr("Add to Favorites"))
         };
-        let row = if dark_slot.as_ref() == Some(id) {
-            row.trailing_short(tr("Dark"), IconId::new("moon"), tr("Dark"), dark)
-        } else {
-            row
-        };
-        if light_slot.as_ref() == Some(id) {
-            row.trailing_short(tr("Light"), IconId::new("sun"), tr("Light"), !dark)
-        } else {
-            row
-        }
+        let row = if dark_slot.as_ref() == Some(id) { row.trailing_short(tr("Dark"), IconId::new("moon"), tr("Dark"), dark) } else { row };
+        if light_slot.as_ref() == Some(id) { row.trailing_short(tr("Light"), IconId::new("sun"), tr("Light"), !dark) } else { row }
     });
 
     let mut action = None;
@@ -320,9 +309,7 @@ fn theme_list_row(
         }
         entries.push(Entry::new(MenuPick::Favorite(!favorite), tr(if favorite { "Remove from Favorites" } else { "Add to Favorites" })));
         if !id.is_builtin() {
-            let in_use = !accepted.users(id).is_empty()
-                || now.change.theme_light.as_ref() == Some(id)
-                || now.change.theme_dark.as_ref() == Some(id);
+            let in_use = !accepted.users(id).is_empty() || now.change.theme_light.as_ref() == Some(id) || now.change.theme_dark.as_ref() == Some(id);
             entries.push(Entry::separator());
             entries.push(Entry::new(MenuPick::Remove, tr("Remove…")).enabled(!in_use));
         }

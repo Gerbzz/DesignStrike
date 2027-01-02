@@ -774,11 +774,8 @@ mod framework {
         let header_w =
             |words: &str| Button::new(format!("{words} \u{25BC}")).variant(Variant::GHOST).size(ControlSize::Sm).measure_in(ui, Proposal::Ideal).x;
         let status_icon_w = |look: StatusTone| if matches!(look, StatusTone::Bad | StatusTone::Warn) { 16.0 } else { 0.0 };
-        let status_w = chips
-            .iter()
-            .zip(looks.iter())
-            .map(|(chip, (_, look))| storage_w + status_icon_w(*look) + chip.x)
-            .fold(header_w(&tr("Status")), f32::max);
+        let status_w =
+            chips.iter().zip(looks.iter()).map(|(chip, (_, look))| storage_w + status_icon_w(*look) + chip.x).fold(header_w(&tr("Status")), f32::max);
         let info_w = uses.iter().map(|(info, _)| caption_width(ui, info)).fold(header_w(&tr("Page · PPI")), f32::max);
         let name_width = (width - status_w - info_w - 2.0 * COLUMN_GAP).max(NAME_MIN);
         let status_x = name_width + COLUMN_GAP;

@@ -434,7 +434,8 @@ pub(crate) mod framework {
             .presets(TRACKING)
             .step(5.0)
             .range(-1000.0, 10000.0);
-        if let Some(Some(v)) = icon_number(ui, sub(b, half + 10.0, row2_y + 1.0, 19.0, 19.0), sub(b, half + 34.0, row2_y, field_w, FIELD_H), id, "tracking", n)
+        if let Some(Some(v)) =
+            icon_number(ui, sub(b, half + 10.0, row2_y + 1.0, 19.0, 19.0), sub(b, half + 34.0, row2_y, field_w, FIELD_H), id, "tracking", n)
         {
             let _ = app.run("type.char", json!({"attrs": {"tracking": v}}));
         }

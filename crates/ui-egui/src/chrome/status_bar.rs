@@ -204,10 +204,9 @@ mod framework {
                     .variant(Variant::GHOST)
                     .tooltip(format!("{}: {}", profile_label, tr(active_profile.label())))
                     .show(ui);
-                let _ = Menu::new(profile_label)
-                    .id_salt("status_preflight_profile_menu")
-                    .opened_by(&profile_btn.response, Trigger::Click)
-                    .show(ui, |ui, _| {
+                let _ = Menu::new(profile_label).id_salt("status_preflight_profile_menu").opened_by(&profile_btn.response, Trigger::Click).show(
+                    ui,
+                    |ui, _| {
                         for profile in crate::PreflightProfile::ALL {
                             if MenuItem::new(tr(profile.label()))
                                 .id_salt(("preflight_profile", profile.short_label()))
@@ -222,7 +221,8 @@ mod framework {
                         if MenuItem::new(tr("Preflight Panel…")).id_salt("preflight_profile_open_panel").show(ui).ran {
                             asks.push(Ask::Preflight);
                         }
-                    });
+                    },
+                );
                 // Preflight: overset text and low-resolution images are checked against the active profile.
                 Picture::painter("", ThumbAspect::SQUARE, move |cx, rect| {
                     cx.painter.circle_filled(rect.center(), 4.0, dot);

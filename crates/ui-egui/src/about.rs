@@ -8,8 +8,8 @@ use serde_json::json;
 
 use crate::DesignApp;
 
-/// DesignStrike accent colour.
-pub const BRAND: Color32 = Color32::from_rgb(0x4e, 0x7b, 0xfb);
+/// DesignStrike PWDS Strike Orange accent colour.
+pub const BRAND: Color32 = Color32::from_rgb(0xF9, 0x73, 0x16);
 /// Legacy colour constant kept for UI helpers.
 pub const DISCORD: Color32 = Color32::from_rgb(0x58, 0x65, 0xf2);
 
@@ -177,7 +177,9 @@ mod framework {
             .sizing(Sizing::FillWidth)
             .show(ui);
         Row::new().id_salt("about_links").wrap(true).show(ui, |ui, _| {
-            for (idx, (text, key)) in [("Project source", "github"), ("Report an issue", "issues"), ("PWDS Strike Suite", "website")].into_iter().enumerate() {
+            for (idx, (text, key)) in
+                [("Project source", "github"), ("Report an issue", "issues"), ("PWDS Strike Suite", "website")].into_iter().enumerate()
+            {
                 if idx > 0 {
                     Text::new("·").shade(Shade::Faint).show(ui);
                 }

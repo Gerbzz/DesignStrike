@@ -514,9 +514,8 @@ mod framework {
             for (row, buttons) in buttons.into_iter().enumerate() {
                 for (k, (artwork, on, tip, attrs)) in buttons.into_iter().enumerate() {
                     let tip = tr(tip);
-                    let clicked = cell(ui, rect, k as f32 * 26.0, row, 24.0, true, |ui, r| {
-                        kit::icon_button(ui, r, id(("case", row, k)), artwork, &tip, on)
-                    });
+                    let clicked =
+                        cell(ui, rect, k as f32 * 26.0, row, 24.0, true, |ui, r| kit::icon_button(ui, r, id(("case", row, k)), artwork, &tip, on));
                     if clicked {
                         set = Some(attrs);
                     }

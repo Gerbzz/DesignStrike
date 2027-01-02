@@ -62,6 +62,8 @@ pub struct Tokens {
     pub accent: Color32,
     pub accent_text: Color32,
     pub accent_strong: Color32,
+    /// Ink drawn on top of `accent_strong` / primary orange fills (`#000000` on Strike Orange in dark mode).
+    pub on_accent: Color32,
     pub row_selected: Color32,
     pub pasteboard: Color32,
     /// Line bounding each spread's own pasteboard, set apart from the pasteboard colour (darker, or
@@ -138,9 +140,16 @@ impl Tokens {
             accent: c(C::AccentIndicator),
             accent_text: c(C::AccentText),
             accent_strong: c(C::AccentFill),
+            on_accent: c(C::TextOnAccentFill),
             row_selected: c(C::StateSelected),
             pasteboard,
-            pasteboard_border: if high { c(C::LineBorder) } else { pasteboard.lerp_to_gamma(Color32::BLACK, 0.35) },
+            pasteboard_border: if high {
+                c(C::LineBorder)
+            } else if pasteboard == Color32::BLACK {
+                Color32::from_rgb(0x22, 0x22, 0x22)
+            } else {
+                pasteboard.lerp_to_gamma(Color32::BLACK, 0.35)
+            },
             ruler: color(ruler),
             ruler_tick: c(C::LineMark),
             button: c(C::SurfaceControl),
@@ -565,7 +574,7 @@ pub fn apply(ctx: &egui::Context, t: &Tokens) {
     v.window_corner_radius = CornerRadius::same(6);
     v.menu_corner_radius = CornerRadius::same(6);
     v.selection.bg_fill = t.accent_strong;
-    v.selection.stroke = Stroke::new(1.0, t.text_strong);
+    v.selection.stroke = Stroke::new(1.0, t.on_accent);
     v.hyperlink_color = t.accent_text;
     v.override_text_color = Some(t.text);
     // Each widget state's fills, radius and foreground; the borders follow below.
